@@ -1,0 +1,28 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function estProf(c) {
+      return request.auth != null
+        && get(/databases/$(db)/documents/classes/$(c)).data.owner == request.auth.uid;
+    }
+    // Réglages de la classe : lisibles avec le code, modifiables par le prof
+    match /classes/{c} {
+      allow get: if true;
+      allow list: if request.auth != null && resource.data.owner == request.auth.uid;
+      allow create: if request.auth != null && request.resource.data.owner == request.auth.uid;
+      allow update: if request.auth != null && resource.data.owner == request.auth.uid
+        && request.resource.data.owner == request.auth.uid;
+      allow delete: if request.auth != null && resource.data.owner == request.auth.uid;
+
+      // Résultats : rangés sous un code secret, sans aucun prénom.
+      // Le prof crée, liste et efface ; l'élève lit et met à jour avec son code.
+      match /eleves/{e} {
+        allow get: if true;
+        allow list, create, delete: if estProf(c);
+        allow update: if request.resource.data.keys().hasOnly(['data', 'maj'])
+          && request.resource.data.maj is string && request.resource.data.maj.size() <= 40
+          && request.resource.data.data is string && request.resource.data.data.size() < 100000;
+      }
+    }
+  }
+}
