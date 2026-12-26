@@ -493,22 +493,31 @@ code{font-family:ui-monospace,Consolas,monospace;font-weight:700}
 .encodage button{border:2px solid var(--trait);border-radius:14px;padding:8px 14px;font-weight:700;min-height:44px}
 .encodage [aria-pressed=true]{background:#ffe1e5;border-color:var(--rouge);color:var(--rouge);text-decoration:line-through}
 
+.version{text-align:center;color:var(--doux);font-size:.8rem}
 /* ---------- Calendrier du prof ---------- */
 .mois{display:flex;align-items:center;justify-content:space-between;gap:12px}.mois h1::first-letter{text-transform:uppercase}.suivante .ic{transform:rotate(180deg)}
-.agenda{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
-.agenda>b{text-align:center;font-size:.85rem;color:var(--doux)}
-.jour{background:#fff;border:2px solid var(--trait);border-radius:14px;min-height:92px;padding:3px;display:flex;flex-direction:column;gap:4px;min-width:0}
-.jour.autre{opacity:.45}.jour.conge{background:repeating-linear-gradient(135deg,#f3f0e4 0 8px,#fbf9f0 8px 16px)}
-.jour.auj{border-color:var(--bleu)}.jour.vise{border-color:var(--bleu);background:#dcecff}
-.jour .date{align-self:stretch;text-align:left;font-weight:700;padding:3px 6px;min-height:30px;border-radius:9px}.jour .date:hover{background:#eaf4ff}
-.jour.auj .date{color:var(--bleu-f)}
-.jour small{font-size:.72rem;color:var(--doux);padding:0 5px;line-height:1.15}
-.puce{background:var(--bleu);color:#fff;border-radius:10px;padding:7px 6px;font-weight:700;font-size:.86rem;line-height:1.15;touch-action:none;cursor:grab;text-align:left;min-height:36px;overflow-wrap:anywhere}
-.puce.rev{background:#6a5bb8}.puce.prochaine{background:var(--rouge)}
-.puce.vole,.ouvre.vole{width:120px}
-.ouvre{background:#e3f5ec;color:#1d5b41;border:1.5px dashed #6db795;border-radius:9px;padding:5px;font-weight:600;font-size:.74rem;line-height:1.15;min-height:32px;text-align:left;touch-action:none;cursor:grab;overflow-wrap:anywhere}.ouvre.choisie{border-style:solid;background:#c9ecd9}
+.agenda{border:2px solid var(--trait);border-radius:16px;overflow:hidden;background:#fff}
+.agenda .noms{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));background:#f3f7fd}.agenda .noms b{text-align:center;font-size:.85rem;color:var(--doux);padding:6px 0}
+.semaines{user-select:none;-webkit-user-select:none}
+.semaine{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));row-gap:4px;min-height:96px;border-top:2px solid var(--trait);align-content:start}
+.jour{grid-row:1/-1;min-width:0;min-height:94px}.jour+.jour{border-left:1px solid var(--trait)}
+.jour span{display:inline-grid;place-items:center;min-width:28px;height:28px;margin:2px;font-weight:700;font-size:.9rem;border-radius:50%}
+.jour.autre{background:#f7f9fc}.jour.autre span{color:#7c87a3}.jour.conge{background:repeating-linear-gradient(135deg,#f3f0e4 0 8px,#fbf9f0 8px 16px)}
+.jour.auj span{background:var(--bleu);color:#fff}
+.semaine::before{content:'';grid-row:1;grid-column:1;height:30px}
+.barre-d{--fort:var(--bleu);--pale:#cfe3fb;--texte:#164a86;z-index:1;position:relative;display:flex;min-width:0;min-height:38px;padding:0;background:var(--pale);color:var(--texte);font-weight:700;font-size:.86rem;line-height:1.1;text-align:left;touch-action:none;cursor:grab;overflow:hidden}
+.barre-d.rev{--fort:#6a5bb8;--pale:#e0daf8;--texte:#43358c}.barre-d.prochaine{--fort:var(--rouge);--pale:#fbd9de;--texte:#8d1c2d}
+.barre-d.deb{border-radius:12px 0 0 12px;margin-left:3px}.barre-d.fin{border-radius:0 12px 12px 0;margin-right:3px}.barre-d.deb.fin{border-radius:12px}
+.barre-d.fermee{--fort:#69738f;--texte:#48516b;--pale:#dfe3ec}.barre-d .ic{width:1em;height:1em;flex:none}
+.barre-d.tenue{cursor:grabbing;box-shadow:0 6px 16px rgba(40,60,110,.35);z-index:2}
+.barre-d .bout{flex:none;width:20px;background:var(--fort);cursor:ew-resize;display:grid;place-items:center}
+.barre-d .bout::after,.barre-d .jourd::after{content:'';width:4px;height:16px;border-left:1.5px solid #fff;border-right:1.5px solid #fff;opacity:.85}
+.barre-d .corps{flex:1;min-width:0;display:flex;align-items:center;gap:4px;padding:0 6px;white-space:nowrap;overflow:hidden}.barre-d em{font-style:normal;color:inherit;background:none;padding:0;overflow:hidden;text-overflow:ellipsis}
+.barre-d .jourd{flex:none;width:calc(100%/var(--n));background:var(--fort);color:#fff;display:flex;align-items:center;justify-content:space-between;gap:3px;padding:3px 6px;cursor:ew-resize}
+.barre-d.deb.fin .jourd{max-width:calc(100% - 20px)}.barre-d .jourd::after{flex:none}
+.bulle-date{position:fixed;z-index:60;transform:translate(-50%,-100%);pointer-events:none;background:var(--encre);color:#fff;border-radius:14px;padding:8px 14px;display:flex;flex-direction:column;font-size:.9rem;line-height:1.25;white-space:nowrap;box-shadow:0 10px 24px rgba(30,45,90,.35)}
 
-@media (max-width:620px){.ligne{flex-wrap:wrap}.jour .ouvre{font-size:.58rem;padding:3px 2px;border-radius:7px}.jour{min-height:78px;padding:2px;border-radius:10px}.puce{font-size:.7rem;padding:6px 3px}.jour small{font-size:.6rem;padding:0 2px}.agenda{gap:3px}.prof .carte{padding:16px 12px}
+@media (max-width:620px){.ligne{flex-wrap:wrap}.barre-d{font-size:.7rem;min-height:40px}.barre-d .bout{width:16px}.barre-d .corps{padding:0 4px}.barre-d .jourd{padding:2px 3px 2px 4px;gap:1px}.barre-d .jourd::after{width:3px}.barre-d.deb.fin .jourd{max-width:calc(100% - 16px)}.prof .carte{padding:16px 12px}
   .pastille{font-size:.78rem;padding:6px 9px}.stop .nom b{font-size:.88rem}.bourse{padding:8px 11px}}
 @media (min-width:860px) and (orientation:landscape){
   .dico{display:flex!important}.dico .tete{position:relative}

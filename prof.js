@@ -3,12 +3,15 @@ function demanderCode(texte, ok) {
   const f = fenetre(`<h2>Code du prof</h2><p>${texte}</p><form><input id="code" type="password" inputmode="numeric" autocomplete="off" aria-label="Code du prof"><button class="btn">Ouvrir</button></form>`);
   $('form', f).onsubmit = e => { e.preventDefault(); if ($('#code', f).value.trim() === Reglages.code) { f.fermer(); ok(); } else { $('#code', f).value = ''; $('#code', f).focus(); Son.jouer('non'); info('Ce n’est pas le bon code.'); } };
 }
+/* Sur l'appareil où le prof reste connecté, le code n'est plus demandé */
+const ouvrirProf = () => Ligne.retenu ? prof() : demanderCode('Espace réservé au prof.', prof);
+const VERSION = '26 décembre 2026';
 const ONGLETS = { classe: 'Dictée en classe', suivi: 'Suivi', cartes: 'Élèves et cartes', dates: 'Calendrier', revisions: 'Révisions', reglages: 'QR code et réglages' };
 let onglet = 'classe';
 function prof(o = onglet) {
   onglet = typeof o === 'string' ? o : onglet;
   page(`${entete('Espace prof', () => P ? accueil() : connexion())}
-    <div class="onglets" role="tablist">${Object.entries(ONGLETS).map(([k, t]) => `<button role="tab" aria-selected="${k === onglet}" data-t="${k}">${t}</button>`).join('')}</div><div id="volet"></div>`, 'prof');
+    <div class="onglets" role="tablist">${Object.entries(ONGLETS).map(([k, t]) => `<button role="tab" aria-selected="${k === onglet}" data-t="${k}">${t}</button>`).join('')}</div><div id="volet"></div><p class="version">Version du ${VERSION}</p>`, 'prof');
   $$('[data-t]').forEach(b => b.onclick = () => prof(b.dataset.t));
   ({ classe: voletClasse, suivi: voletSuivi, cartes: voletCartes, dates: voletDates, revisions: voletRevisions, reglages: voletReglages })[onglet]($('#volet'));
 }
@@ -154,8 +157,8 @@ function ficheEleve(p, apres) {
   };
 }
 function formConnexion(v, msg = 'Connecte-toi avec le compte prof créé dans Firebase.') {
-  v.innerHTML = `<form class="carte formulaire"><h1>Connexion prof</h1><p>${msg}</p><label>Adresse e-mail<input id="em" type="email" autocomplete="username" required></label><label>Mot de passe<input id="mp" type="password" autocomplete="current-password" required></label><button class="btn grand">Me connecter</button></form>`;
-  $('form', v).onsubmit = async e => { e.preventDefault(); $('.btn', v).disabled = true; try { await Ligne.connexion($('#em').value.trim(), $('#mp').value); try { await Ligne.trouverClasse(); await Reglages.charger(); } catch {} prof(); } catch { info('Connexion refusée. Vérifie l’adresse et le mot de passe.'); $('.btn', v).disabled = false; } };
+  v.innerHTML = `<form class="carte formulaire"><h1>Connexion prof</h1><p>${msg}</p><label>Adresse e-mail<input id="em" type="email" autocomplete="username" required></label><label>Mot de passe<input id="mp" type="password" autocomplete="current-password" required></label><label class="choix"><input type="checkbox" id="rc"><span><b>C’est mon appareil : rester connecté</b><small>Ni mot de passe ni code la prochaine fois. À ne pas cocher sur une tablette d’élève.</small></span></label><button class="btn grand">Me connecter</button></form>`;
+  $('form', v).onsubmit = async e => { e.preventDefault(); $('.btn', v).disabled = true; try { await Ligne.connexion($('#em').value.trim(), $('#mp').value, $('#rc').checked); try { await Ligne.trouverClasse(); await Reglages.charger(); } catch {} prof(); } catch { info('Connexion refusée. Vérifie l’adresse et le mot de passe.'); $('.btn', v).disabled = false; } };
 }
 
 /* ---------- Élèves et cartes ---------- */
@@ -195,7 +198,6 @@ async function voletCartes(v) {
 }
 
 /* ---------- Calendrier ---------- */
-const enConge = d => CONGES.some(([a, b]) => d >= a && d <= b);
 function semaineSuivante(s) { const d = new Date(s + 'T12:00'); do d.setDate(d.getDate() + 7); while (enConge(iso(d))); return iso(d); }
 const porteeLocale = () => !(Ligne.active && Ligne.classe && Ligne.jeton);
 async function sauverReglages() {
@@ -235,62 +237,106 @@ function voletRevisions(v) {
   maj();
 }
 
+/* Chaque dictée est une barre : elle commence le jour où elle s'ouvre aux élèves et finit le jour de la dictée */
 let moisVu = null;
+const plusJours = (s, n) => { const d = new Date(s + 'T12:00'); d.setDate(d.getDate() + n); return iso(d); };
+const ecart = (a, b) => Math.round((new Date(b + 'T12:00') - new Date(a + 'T12:00')) / 864e5);
+const nomCourt = id => DICTEES[id].titre.replace('Révision', 'Rév.');
+const debutBarre = id => { const o = Reglages.ouverture(id), auj = iso(new Date()); return Reglages.acces(id) === 'o' && auj < o ? auj : o; };
+/* Retient les deux bouts d'une barre ; une ouverture égale à la règle générale reste automatique */
+function poserBarre(id, o, d, ouvrir) {
+  const R = Reglages.data;
+  R.dates = { ...R.dates, [id]: d }; R.ouvertures = { ...R.ouvertures, [id]: o };
+  if (o === Reglages.ouvertureAuto(id)) delete R.ouvertures[id];
+  if (R.acces && (ouvrir || R.acces[id] === 'o')) delete R.acces[id];
+}
 function voletDates(v) {
   const auj = iso(new Date()), c = Reglages.courante(); moisVu ??= Reglages.date(c).slice(0, 7);
-  const [a, m] = moisVu.split('-').map(Number), un = new Date(a, m - 1, 1, 12), jours = [], d = new Date(un); d.setDate(1 - (un.getDay() + 6) % 7);
-  do { for (let i = 0; i < 7; i++) { jours.push(iso(d)); d.setDate(d.getDate() + 1); } } while (d.getMonth() === m - 1);
-  const puce = id => `<button class="puce ${DICTEES[id].revision ? 'rev' : ''} ${id === c ? 'prochaine' : ''}" data-p="${id}">${DICTEES[id].titre.replace('Révision', 'Rév.')}${Reglages.acces(id) ? (Reglages.acces(id) === 'f' ? ' ' + I.cadenas : ' ' + I.ok) : ''}</button>`;
-  v.innerHTML = `<section class="carte"><div class="mois"><button class="rond" data-m="-1" aria-label="Mois précédent">${I.retour}</button><h1>${un.toLocaleDateString('fr-BE', { month: 'long', year: 'numeric' })}</h1><button class="rond suivante" data-m="1" aria-label="Mois suivant">${I.retour}</button></div>
+  let essai = null; // barre en train d'être étirée : { id, o, d }
+  v.innerHTML = `<section class="carte"><div class="mois"><button class="rond" data-m="-1" aria-label="Mois précédent">${I.retour}</button><h1></h1><button class="rond suivante" data-m="1" aria-label="Mois suivant">${I.retour}</button></div>
     ${notePortee()}
-    <div class="agenda">${['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'].map(x => `<b>${x}</b>`).join('')}${jours.map(x => { const ds = ORDRE.filter(id => Reglages.date(id) === x), ou = ORDRE.filter(id => !Reglages.acces(id) && Reglages.ouverture(id) === x); return `<div class="jour ${+x.slice(5, 7) === m ? '' : 'autre'} ${enConge(x) ? 'conge' : ''} ${x === auj ? 'auj' : ''}" data-j="${x}"><button class="date" data-jour="${x}" aria-label="Placer une dictée le ${dateFr(x)}">${+x.slice(8)}</button>${enConge(x) && new Date(x + 'T12:00').getDay() === 1 ? '<small>Congé</small>' : ''}${ds.map(puce).join('')}${ou.map(id => `<button class="ouvre ${Reglages.ouvertureChoisie(id) ? 'choisie' : ''}" data-o="${id}">ouvre ${DICTEES[id].titre.replace('Révision', 'rév.')}</button>`).join('')}</div>`; }).join('')}</div>
-    <p class="aide">Glisse une dictée, ou son étiquette « ouvre », sur un autre jour. Touche-la pour la régler. Pour un autre mois, touche le numéro du jour voulu.</p>
-    <div class="rangee"><label class="ligne">Ouverture automatique<select id="ja">${[0, 1, 2, 3, 4, 5, 6, 7, 10, 14].map(n => `<option value="${n}" ${n === Reglages.jours ? 'selected' : ''}>${n ? `${n} jour${n > 1 ? 's' : ''} avant` : 'le jour même'}</option>`).join('')}</select></label></div>
+    <p class="aide">La barre commence le jour où la dictée <b>s’ouvre aux élèves</b> et finit le <b>jour de la dictée</b>. Tire un bout pour l’allonger ou la raccourcir, ou glisse le milieu pour tout déplacer. Touche-la pour écrire les dates.</p>
+    <div class="agenda"><div class="noms">${['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'].map(x => `<b>${x}</b>`).join('')}</div><div class="semaines"></div></div>
+    <div class="rangee"><label class="ligne">Par défaut, ouvrir<select id="ja">${[0, 1, 2, 3, 4, 5, 6, 7, 10, 14].map(n => `<option value="${n}" ${n === Reglages.jours ? 'selected' : ''}>${n ? `${n} jour${n > 1 ? 's' : ''} avant` : 'le jour même'}</option>`).join('')}</select></label></div>
+    <p class="aide">Si l’ouverture tombe pendant un congé, elle est avancée au vendredi d’avant. Les barres que tu as étirées gardent ton choix.</p>
     <button class="lien" data-z>Revenir aux dates de départ</button></section>`;
-  const garder = async () => { await sauverReglages(); if (onglet === 'dates' && v.isConnected) voletDates(v); };
-  const mettre = o => { Reglages.data.dates = { ...Reglages.data.dates, ...o }; return garder(); };
-  /* Ouvre une dictée aux élèves à partir du jour choisi */
-  const ouvrirLe = (id, j) => {
-    if (j > Reglages.date(id)) return info(`${DICTEES[id].titre} doit s’ouvrir au plus tard le jour de la dictée.`);
-    if (Reglages.data.acces) delete Reglages.data.acces[id];
-    Reglages.data.ouvertures = { ...Reglages.data.ouvertures, [id]: j }; return garder();
+  const zone = $('.semaines', v);
+  const bouts = id => essai?.id === id ? essai : { o: debutBarre(id), d: Reglages.date(id) };
+  const dessiner = () => {
+    const [a, m] = moisVu.split('-').map(Number), un = new Date(a, m - 1, 1, 12), sem = [];
+    let l = plusJours(iso(un), -((un.getDay() + 6) % 7)); do { sem.push(l); l = plusJours(l, 7); } while (l.slice(0, 7) === moisVu);
+    $('.mois h1', v).textContent = un.toLocaleDateString('fr-BE', { month: 'long', year: 'numeric' });
+    // chaque barre garde la même ligne d'une semaine à l'autre
+    const vues = ORDRE.map(id => ({ id, ...bouts(id) })).filter(b => b.d >= sem[0] && b.o < l).sort((x, y) => x.o.localeCompare(y.o) || x.d.localeCompare(y.d)), libres = [];
+    for (const b of vues) { let i = libres.findIndex(f => f < b.o); if (i < 0) i = libres.length; libres[i] = b.d; b.rang = i; }
+    zone.innerHTML = sem.map(s => {
+      const f = plusJours(s, 6), la = vues.filter(b => b.d >= s && b.o <= f), n = Math.max(1, ...la.map(b => b.rang + 1));
+      return `<div class="semaine" style="grid-template-rows:auto repeat(${n},auto) 6px">${[0, 1, 2, 3, 4, 5, 6].map(i => { const j = plusJours(s, i); return `<div class="jour ${+j.slice(5, 7) === m ? '' : 'autre'} ${enConge(j) ? 'conge' : ''} ${j === auj ? 'auj' : ''}" data-j="${j}" style="grid-column:${i + 1}"><span>${+j.slice(8)}</span></div>`; }).join('')}${la.map(b => {
+        const deb = b.o >= s, fin = b.d <= f, x = deb ? ecart(s, b.o) : 0, y = fin ? ecart(s, b.d) : 6, L = y - x + 1, D = DICTEES[b.id], ferme = Reglages.acces(b.id) === 'f', nom = nomCourt(b.id);
+        return `<button class="barre-d ${D.revision ? 'rev' : ''} ${b.id === c ? 'prochaine' : ''} ${ferme ? 'fermee' : ''} ${deb ? 'deb' : ''} ${fin ? 'fin' : ''} ${essai?.id === b.id ? 'tenue' : ''}" data-p="${b.id}" ${deb || b.o < sem[0] && s === sem[0] ? '' : 'tabindex="-1"'} style="grid-column:${x + 1}/${y + 2};grid-row:${b.rang + 2};--n:${L}" aria-label="${D.titre}, ${ferme ? 'fermée' : 'ouvre ' + dateFr(b.o)}, dictée ${dateFr(b.d)}">${deb ? '<i class="bout" data-b="o"></i>' : ''}<span class="corps">${L > 1 || !fin ? `${ferme ? I.cadenas : ''}<em>${fin ? (deb ? 'ouvre' : '') : nom}</em>` : ''}</span>${fin ? `<span class="jourd" data-b="d">${nom}</span>` : ''}</button>`;
+      }).join('')}</div>`;
+    }).join('');
   };
-  $$('[data-m]', v).forEach(b => b.onclick = () => { moisVu = iso(new Date(a, m - 1 + +b.dataset.m, 1, 12)).slice(0, 7); voletDates(v); });
-  $('#ja').onchange = e => { Reglages.data.jours = +e.target.value; garder(); };
+  dessiner();
+  const garder = async () => { await sauverReglages(); if (onglet === 'dates' && v.isConnected && !essai) voletDates(v); };
+  const changerMois = n => { const [a, m] = moisVu.split('-').map(Number); moisVu = iso(new Date(a, m - 1 + n, 1, 12)).slice(0, 7); dessiner(); };
+  $$('[data-m]', v).forEach(b => b.onclick = () => changerMois(+b.dataset.m));
+  $('#ja', v).onchange = e => { Reglages.data.jours = +e.target.value; garder(); };
   $('[data-z]', v).onclick = async () => { if (await confirmer('Revenir aux dates de départ ?', 'Tes changements de dates et d’ouverture seront perdus.', 'Revenir')) { delete Reglages.data.dates; delete Reglages.data.acces; delete Reglages.data.ouvertures; delete Reglages.data.jours; garder(); } };
-  $$('[data-jour]', v).forEach(b => b.onclick = () => {
-    const j = b.dataset.jour, f = fenetre(`<h2>${dateFr(j)}</h2><label class="ligne">Dictée<select id="qd">${ORDRE.map(id => `<option value="${id}">${DICTEES[id].titre} (${dateFr(Reglages.date(id), { day: 'numeric', month: 'short' })})</option>`).join('')}</select></label><div class="rangee"><button class="btn" data-pl>Faire la dictée ce jour-là</button><button class="btn doux" data-ou>L’ouvrir aux élèves ce jour-là</button></div>`);
-    $('#qd', f).value = ORDRE.find(id => Reglages.date(id) >= j) || ORDRE.at(-1);
-    $('[data-pl]', f).onclick = () => { const id = $('#qd', f).value; f.fermer(); mettre({ [id]: j }); };
-    $('[data-ou]', f).onclick = () => { const id = $('#qd', f).value; f.fermer(); ouvrirLe(id, j); };
-  });
+
   const regler = id => {
-    const choisie = Reglages.ouvertureChoisie(id), actuel = Reglages.acces(id) || (choisie ? 'd' : '');
-    const f = fenetre(`<h2>${DICTEES[id].titre}</h2><label class="ligne">Date<input type="date" id="dd" value="${Reglages.date(id)}"></label>
-      <fieldset><legend>Accès des élèves</legend>${[['', 'Automatique', `Ouvre ${dateFr(Reglages.ouvertureAuto(id))}`], ['d', 'À partir du', `<input type="date" id="od" aria-label="Date d’ouverture" value="${Reglages.ouverture(id)}">`], ['o', 'Ouverte', 'Dès maintenant'], ['f', 'Fermée', 'Jusqu’à nouvel ordre']].map(([k, t, s]) => `<label class="choix"><input type="radio" name="ac" value="${k}" ${k === actuel ? 'checked' : ''}><span><b>${t}</b><small>${s}</small></span></label>`).join('')}</fieldset>
-      <div class="rangee"><button class="btn" data-g>Enregistrer</button><button class="btn doux" data-s>Décaler d’une semaine, avec les suivantes</button></div>${DICTEES[id].revision ? '<button class="lien" data-ch>Choisir les mots de cette révision</button>' : ''}`);
+    const f = fenetre(`<h2>${DICTEES[id].titre}</h2><label class="ligne">S’ouvre aux élèves le<input type="date" id="od" value="${debutBarre(id)}"></label><label class="ligne">Dictée le<input type="date" id="dd" value="${Reglages.date(id)}"></label>
+      <label class="choix"><input type="checkbox" id="fe" ${Reglages.acces(id) === 'f' ? 'checked' : ''}><span><b>Garder fermée</b><small>Les élèves ne la voient pas, même après la date d’ouverture</small></span></label>
+      <div class="rangee"><button class="btn" data-g>Enregistrer</button>${Reglages.ouverte(id) ? '' : '<button class="btn doux" data-now>Ouvrir maintenant</button>'}<button class="btn doux" data-s>Décaler d’une semaine, avec les suivantes</button></div>${DICTEES[id].revision ? '<button class="lien" data-ch>Choisir les mots de cette révision</button>' : ''}`);
     if (DICTEES[id].revision) $('[data-ch]', f).onclick = () => { f.fermer(); revVue = id; prof('revisions'); };
-    $('#od', f).oninput = $('#od', f).onfocus = () => { $('[name=ac][value=d]', f).checked = true; };
     $('[data-g]', f).onclick = () => {
-      const dt = $('#dd', f).value, ac = $('[name=ac]:checked', f).value, od = $('#od', f).value;
-      if (ac === 'd' && !od) return info('Choisis la date d’ouverture.');
-      if (ac === 'd' && od > (dt || Reglages.date(id))) return info('L’ouverture doit être au plus tard le jour de la dictée.');
-      f.fermer();
-      Reglages.data.acces = { ...Reglages.data.acces, [id]: ac }; if (!ac || ac === 'd') delete Reglages.data.acces[id];
-      Reglages.data.ouvertures = { ...Reglages.data.ouvertures, [id]: od }; if (ac !== 'd') delete Reglages.data.ouvertures[id];
-      if (dt) moisVu = dt.slice(0, 7); mettre(dt ? { [id]: dt } : {});
+      const o = $('#od', f).value, d = $('#dd', f).value, fe = $('#fe', f).checked;
+      if (!o || !d) return info('Il faut les deux dates.');
+      if (o > d) return info('L’ouverture doit être au plus tard le jour de la dictée.');
+      f.fermer(); poserBarre(id, o, d, true); if (fe) Reglages.data.acces = { ...Reglages.data.acces, [id]: 'f' }; moisVu = d.slice(0, 7); garder();
     };
-    $('[data-s]', f).onclick = () => { const d0 = Reglages.date(id); f.fermer(); moisVu = semaineSuivante(d0).slice(0, 7); mettre(Object.fromEntries(ORDRE.filter(x => Reglages.date(x) >= d0).map(x => [x, semaineSuivante(Reglages.date(x))]))); };
+    if ($('[data-now]', f)) $('[data-now]', f).onclick = () => { const d = Reglages.date(id), o = debutBarre(id); f.fermer(); poserBarre(id, o < auj ? o : auj, d, true); garder(); };
+    $('[data-s]', f).onclick = () => { const d0 = Reglages.date(id); f.fermer(); moisVu = semaineSuivante(d0).slice(0, 7); Reglages.data.dates = { ...Reglages.data.dates, ...Object.fromEntries(ORDRE.filter(x => Reglages.date(x) >= d0).map(x => [x, semaineSuivante(Reglages.date(x))])) }; garder(); };
   };
-  $$('[data-p], [data-o]', v).forEach(el => {
-    const ouv = 'o' in el.dataset, id = el.dataset.p || el.dataset.o; el.onclick = e => { if (e.detail === 0) regler(id); };
-    el.onpointerdown = e => {
-      if (e.button) return; e.preventDefault(); const x0 = e.clientX, y0 = e.clientY; let g = null, but = null; try { el.setPointerCapture(e.pointerId); } catch {}
-      el.onpointermove = q => { if (!g && Math.hypot(q.clientX - x0, q.clientY - y0) > 8) { g = el.cloneNode(true); g.classList.add('vole'); document.body.append(g); el.classList.add('fantome'); } if (!g) return; g.style.left = q.clientX + 'px'; g.style.top = q.clientY + 'px'; const n = document.elementFromPoint(q.clientX, q.clientY)?.closest('.jour'); if (n !== but) { but?.classList.remove('vise'); n?.classList.add('vise'); but = n; } };
-      const fin = q => { el.onpointermove = el.onpointerup = el.onpointercancel = null; g?.remove(); el.classList.remove('fantome'); but?.classList.remove('vise'); if (q.type !== 'pointerup') return; if (!g) return regler(id); if (but && but.dataset.j !== (ouv ? Reglages.ouverture(id) : Reglages.date(id))) ouv ? ouvrirLe(id, but.dataset.j) : mettre({ [id]: but.dataset.j }); };
-      el.onpointerup = fin; el.onpointercancel = fin;
+
+  /* Étirer ou déplacer. Le doigt est suivi par la zone entière, car les barres sont redessinées à chaque jour franchi. */
+  zone.onclick = e => { const b = e.target.closest('.barre-d'); if (b && e.detail === 0) regler(b.dataset.p); }; // clavier
+  zone.onpointerdown = e => {
+    const el = e.target.closest('.barre-d'); if (!el || e.button || essai) return; e.preventDefault();
+    const id = el.dataset.p, bout = e.target.closest('[data-b]')?.dataset.b || 'tout', o0 = debutBarre(id), d0 = Reglages.date(id), auto = o0 === Reglages.ouvertureAuto(id), mois0 = moisVu;
+    const jourSous = (x, y) => document.elementsFromPoint(x, y).find(n => n.classList?.contains('jour') && zone.contains(n))?.dataset.j;
+    const x0 = e.clientX, y0 = e.clientY, pris = jourSous(x0, y0); let px = x0, py = y0, bulle = null, depuis = 0; if (!pris) return;
+    try { zone.setPointerCapture(e.pointerId); } catch {}
+    const suivre = () => {
+      const j = jourSous(px, py); if (j) {
+        let { o, d } = { o: o0, d: d0 }; const n = ecart(pris, j);
+        if (bout === 'o') { o = plusJours(o0, n); if (o > d0) o = d0; }
+        else if (bout === 'd') { d = plusJours(d0, n); if (d < o0) d = o0; }
+        else { d = plusJours(d0, n); o = auto ? Reglages.ouvertureAuto(id, d) : plusJours(o0, n); }
+        if (o !== essai.o || d !== essai.d) { essai = { id, o, d }; dessiner(); }
+      }
+      const court = { weekday: 'short', day: 'numeric', month: 'short' };
+      bulle.innerHTML = `<b>${nomCourt(id)}</b>${bout === 'd' ? '' : `<span>ouvre ${dateFr(essai.o, court)}</span>`}${bout === 'o' ? '' : `<span>dictée ${dateFr(essai.d, court)}</span>`}`;
+      bulle.style.left = Math.max(90, Math.min(innerWidth - 90, px)) + 'px'; bulle.style.top = Math.max(76, py - 24) + 'px';
     };
-  });
+    // au-dessus ou en dessous du mois : la page défile, puis le mois change
+    const horloge = setInterval(() => {
+      if (!essai) return; const r = zone.getBoundingClientRect(), haut = py < Math.max(r.top, 30), bas = py > Math.min(r.bottom, innerHeight - 30);
+      if (!haut && !bas) return depuis = 0;
+      if (haut && r.top < 0 || bas && r.bottom > innerHeight) { depuis = 0; scrollBy(0, haut ? -24 : 24); return suivre(); }
+      if ((depuis += 60) >= 600) { depuis = -300; changerMois(haut ? -1 : 1); }
+    }, 60);
+    zone.onpointermove = q => { if (q.pointerId !== e.pointerId) return; px = q.clientX; py = q.clientY; if (!essai) { if (Math.hypot(px - x0, py - y0) < 6) return; essai = { id, o: o0, d: d0 }; bulle = document.createElement('div'); bulle.className = 'bulle-date'; document.body.append(bulle); dessiner(); } suivre(); };
+    const fin = q => {
+      if (q.pointerId !== e.pointerId) return;
+      clearInterval(horloge); zone.onpointermove = zone.onpointerup = zone.onpointercancel = null; bulle?.remove(); const t = essai; essai = null;
+      if (q.type !== 'pointerup') { moisVu = mois0; return dessiner(); }
+      if (!t) return regler(id);
+      if (t.o === o0 && t.d === d0) return dessiner();
+      poserBarre(id, t.o, t.d, bout === 'o'); garder();
+    };
+    zone.onpointerup = fin; zone.onpointercancel = fin;
+  };
 }
 
 /* ---------- QR code et réglages ---------- */

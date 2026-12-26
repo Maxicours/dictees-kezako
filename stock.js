@@ -2,10 +2,25 @@
 const Ligne = {
   get active() { return !!(CONFIG.firebase.projectId && CONFIG.firebase.apiKey); },
   get classe() { return lire('code-classe', ''); },
-  get jeton() { try { return sessionStorage.getItem('dk-jeton'); } catch { return null; } },
-  get uid() { try { return sessionStorage.getItem('dk-uid'); } catch { return null; } },
+  /* Connexion du prof : le temps de la visite, ou gardée sur son propre appareil. Le mot de passe n'est jamais retenu,
+     seulement une clé de renouvellement que « Me déconnecter » efface. */
+  get acces() { try { return JSON.parse(sessionStorage.getItem('dk-acces')) || lire('acces-prof', null); } catch { return lire('acces-prof', null); } },
+  get jeton() { return this.acces?.jeton || null; },
+  get uid() { return this.acces?.uid || null; },
+  get retenu() { return !!lire('acces-prof', null); },
+  garderAcces(a, retenir) { if (retenir) { ecrire('acces-prof', a); sessionStorage.removeItem('dk-acces'); } else sessionStorage.setItem('dk-acces', JSON.stringify(a)); },
+  /* Le jeton ne vaut qu'une heure : on en redemande un sans déranger le prof */
+  renouveler() {
+    const a = this.acces; if (!a || a.fin > Date.now() + 60000) return;
+    return this.attenteJeton ??= (async () => {
+      const r = await fetch('https://securetoken.googleapis.com/v1/token?key=' + CONFIG.firebase.apiKey, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(a.cle) });
+      if (!r.ok) throw Object.assign(new Error('session'), { status: r.status === 400 ? 401 : r.status });
+      const d = await r.json(); if (this.acces) this.garderAcces({ jeton: d.id_token, cle: d.refresh_token, uid: d.user_id, fin: Date.now() + d.expires_in * 1000 }, this.retenu);
+    })().finally(() => { this.attenteJeton = null; });
+  },
   async appel(chemin, { method = 'GET', body, prof = false, requete = '' } = {}) {
     const { projectId, apiKey } = CONFIG.firebase;
+    if (prof) await this.renouveler();
     const r = await fetch(`https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents${chemin}?key=${apiKey}${requete}`, {
       method, headers: { ...(body && { 'Content-Type': 'application/json' }), ...(prof && { Authorization: 'Bearer ' + this.jeton }) }, body: body && JSON.stringify(body),
     });
@@ -15,15 +30,15 @@ const Ligne = {
   },
   champs: o => ({ fields: Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { stringValue: String(v) }])) }),
   lit(doc) { return doc && Object.fromEntries(Object.entries(doc.fields || {}).map(([k, v]) => [k, v.stringValue])); },
-  async connexion(email, mdp) {
+  async connexion(email, mdp, retenir) {
     const r = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=' + CONFIG.firebase.apiKey, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: mdp, returnSecureToken: true }),
     });
     if (!r.ok) throw new Error('connexion');
     const d = await r.json();
-    sessionStorage.setItem('dk-jeton', d.idToken); sessionStorage.setItem('dk-uid', d.localId);
+    this.deconnexion(); this.garderAcces({ jeton: d.idToken, cle: d.refreshToken, uid: d.localId, fin: Date.now() + d.expiresIn * 1000 }, retenir);
   },
-  deconnexion() { sessionStorage.removeItem('dk-jeton'); sessionStorage.removeItem('dk-uid'); },
+  deconnexion() { sessionStorage.removeItem('dk-acces'); oublier('acces-prof'); },
   async trouverClasse() {
     const r = await this.appel(':runQuery', { method: 'POST', prof: true, body: { structuredQuery: { from: [{ collectionId: 'classes' }], where: { fieldFilter: { field: { fieldPath: 'owner' }, op: 'EQUAL', value: { stringValue: this.uid } } }, limit: 1 } } });
     const nom = r?.[0]?.document?.name;
@@ -81,6 +96,7 @@ const nouveauCode = () => { const a = crypto.getRandomValues(new Uint32Array(2))
 const lireCode = s => /^([a-z]+)[ -]*(\d{4})$/.exec(String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim())?.slice(1).join('-') || '';
 
 /* Réglages : ce que le prof a changé par rapport à config.js et mots.js */
+const enConge = d => CONGES.some(([a, b]) => d >= a && d <= b);
 const Reglages = {
   data: lire('reglages', {}),
   get code() { return String(this.data.codeProf || CONFIG.codeProf); },
@@ -88,7 +104,13 @@ const Reglages = {
   date(id) { return this.data.dates?.[id] || CALENDRIER[id]; },
   /* Une dictée s'ouvre quelques jours avant sa date, sauf si le prof force ou bloque */
   get jours() { const j = parseInt(this.data.jours ?? CONFIG.joursAvant); return j >= 0 ? j : 7; },
-  ouvertureAuto(id) { const d = new Date(this.date(id) + 'T12:00'); d.setDate(d.getDate() - this.jours); return iso(d); },
+  ouvertureAuto(id, date = this.date(id)) {
+    const d = new Date(date + 'T12:00'); d.setDate(d.getDate() - this.jours);
+    // pendant un congé : on ouvre plutôt le vendredi qui le précède
+    if (!enConge(iso(d))) return iso(d);
+    const c = CONGES.find(([a, b]) => iso(d) >= a && iso(d) <= b);
+    const v = new Date(c[0] + 'T12:00'); do v.setDate(v.getDate() - 1); while (v.getDay() !== 5); return iso(v);
+  },
   /* Date d'ouverture choisie par le prof, jamais après la dictée elle-même */
   ouvertureChoisie(id) { const o = this.data.ouvertures?.[id]; return /^\d{4}-\d\d-\d\d$/.test(o) ? (o > this.date(id) ? this.date(id) : o) : null; },
   ouverture(id) { return this.ouvertureChoisie(id) || this.ouvertureAuto(id); },
