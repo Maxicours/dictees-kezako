@@ -1,0 +1,96 @@
+"use strict";
+/* Seul fichier qui parle à la base en ligne : verrous, cadenas de l'école et connexion du prof. */
+const Verrous = (() => {
+  // Commence par « zzzzzzzz » exprès : le site des dictées prend la PREMIÈRE classe du prof par ordre
+  // alphabétique. Ce document doit donc toujours venir après la vraie classe.
+  const DOC = `https://firestore.googleapis.com/v1/projects/${BASE.projet}/databases/(default)/documents/classes/zzzzzzzz-jeux-p3?key=${BASE.cle}`;
+  const lire = (k, d) => { try { return JSON.parse(localStorage.getItem("jeux-" + k)) ?? d; } catch { return d; } };
+  const ecrire = (k, v) => { try { localStorage.setItem("jeux-" + k, JSON.stringify(v)); } catch { /* stockage refusé */ } };
+  // Les données en ligne ne sont jamais crues sur parole : on ne garde que ce qui a la bonne forme.
+  const HEURE = /^([01]\d|2[0-3]):[0-5]\d$/;
+  function propre(d) {
+    const r = { verrous: Array.isArray(d?.verrous) ? d.verrous.filter(x => typeof x === "string") : [], mode: "auto", fin: "", horaires: null, ouvertures: {}, listes: {}, groupes: 1, mot: "", motFin: "", vue: "deux", ordre: false, objectif: 3, serie: 0 };
+    // Tuiles imposées : « tous-0 » = tous les jours, premier groupe ; « 2027-01-12-1 » = ce jour-là, deuxième groupe.
+    const vieux = new Date(Date.now() - 14 * 864e5).toISOString().slice(0, 10); // les jours passés s'effacent après deux semaines
+    const listes = d?.listes && typeof d.listes === "object" ? d.listes : { "tous-0": { ids: d?.impose, n: d?.serie } }; // ancien format
+    for (const [k, l] of Object.entries(listes)) {
+      if (!/^(tous|\d{4}-\d\d-\d\d)-[0-2]$/.test(k) || (k[0] !== "t" && k.slice(0, 10) < vieux) || !Array.isArray(l?.ids)) continue;
+      // « lignes » = le tableau écrit par le prof (voir tableau.js) ; ses jeux forment alors la liste.
+      const texte = x => typeof x === "string", lignes = Array.isArray(l.lignes) ? l.lignes.filter(x => x && texte(x.t) && x.t.trim() && Array.isArray(x.j)).slice(0, 24).map(x => ({ t: x.t.trim().slice(0, 120), j: x.j.filter(texte).slice(0, 12), ...(x.s && { s: 1 }) })) : [];
+      const ids = [...new Set(lignes.length ? lignes.flatMap(x => x.j) : l.ids.filter(texte))].slice(0, lignes.length ? 12 : 4);
+      if (ids.length || lignes.length) r.listes[k] = { ids, n: Number.isFinite(l.n) ? l.n : 0, ...(lignes.length && { lignes }) };
+    }
+    if ([2, 3].includes(d?.groupes)) r.groupes = d.groupes;
+    if (typeof d?.mot === "string") r.mot = d.mot.trim().slice(0, 160);
+    if (r.mot && /^\d{4}-\d\d-\d\d$/.test(d.motFin)) r.motFin = d.motFin;
+    if (["impose", "libre"].includes(d?.vue)) r.vue = d.vue;
+    r.ordre = d?.ordre === true;
+    if (Number.isInteger(d?.objectif) && d.objectif >= 1 && d.objectif <= 5) r.objectif = d.objectif;
+    if (Number.isFinite(d?.serie)) r.serie = d.serie;
+    if (d?.ouvertures && typeof d.ouvertures === "object") r.ouvertures = Object.fromEntries(Object.entries(d.ouvertures).filter(([, j]) => /^\d{4}-\d\d-\d\d$/.test(j)));
+    if (["ouvert", "ferme"].includes(d?.mode)) r.mode = d.mode;
+    if (r.mode !== "auto" && /^\d{4}-\d\d-\d\d$/.test(d.fin)) r.fin = d.fin;
+    if (d?.horaires && typeof d.horaires === "object") r.horaires = Object.fromEntries(Object.entries(d.horaires)
+      .filter(([, h]) => Array.isArray(h) && h.length === 2 && h.every(x => HEURE.test(x)) && h[0] < h[1]));
+    return r;
+  }
+  let reglages = propre(lire("reglages", {}));
+
+  // La connexion est partagée avec le site des dictées (mêmes clés « dk-… », même format) : on se connecte une seule fois.
+  const lireAcces = () => { try { return JSON.parse(sessionStorage.getItem("dk-acces")) || JSON.parse(localStorage.getItem("dk-acces-prof")); } catch { return null; } };
+  const retenu = () => { try { return !!localStorage.getItem("dk-acces-prof"); } catch { return false; } };
+  let acces = lireAcces();
+
+  function garder(a, retenir) {
+    acces = a;
+    try { sessionStorage.removeItem("dk-acces"); localStorage.removeItem("dk-acces-prof"); if (a) retenir ? localStorage.setItem("dk-acces-prof", JSON.stringify(a)) : sessionStorage.setItem("dk-acces", JSON.stringify(a)); } catch { /* idem */ }
+  }
+  async function demander(url, options) {
+    const r = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(12000), ...options });
+    if (!r.ok && r.status !== 404) throw Object.assign(new Error("Erreur " + r.status), { status: r.status });
+    return r;
+  }
+  async function jeton() {
+    acces = lireAcces();
+    if (!acces) throw Object.assign(new Error("session"), { status: 401 });
+    if (acces.fin < Date.now() + 60000) {
+      let d;
+      try {
+        d = await (await demander("https://securetoken.googleapis.com/v1/token?key=" + BASE.cle, { method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "grant_type=refresh_token&refresh_token=" + encodeURIComponent(acces.cle) })).json();
+      } catch (e) { if (e.status === 400) e.status = 401; throw e; }
+      garder({ jeton: d.id_token, cle: d.refresh_token, uid: d.user_id, fin: Date.now() + d.expires_in * 1000 }, retenu());
+    }
+    return acces.jeton;
+  }
+  return {
+    get connecte() { return !!acces; },
+    get uid() { return acces?.uid; },
+    jeton,
+    get reglages() { return structuredClone(reglages); },
+    /* Verrouillé, sauf si la date d'ouverture programmée est arrivée */
+    ferme: (id, r = reglages) => r.verrous.includes(id) && !(r.ouvertures[id] && r.ouvertures[id] <= aujourdhui()),
+    /* Relit les réglages en ligne. Sans réseau : les derniers connus restent valables. */
+    async charger() {
+      const r = await demander(DOC);
+      const d = r.status === 404 ? {} : JSON.parse((await r.json()).fields?.data?.stringValue || "{}");
+      reglages = propre(d);
+      ecrire("reglages", reglages);
+    },
+    async enregistrer(nouveau) {
+      const d = propre(nouveau);
+      const t = await jeton();
+      const r = await demander(DOC, { method: "PATCH", headers: { "Content-Type": "application/json", Authorization: "Bearer " + t },
+        body: JSON.stringify({ fields: { owner: { stringValue: acces.uid }, data: { stringValue: JSON.stringify(d) } } }) });
+      if (!r.ok) throw new Error("Erreur " + r.status);
+      reglages = d;
+      ecrire("reglages", reglages);
+    },
+    async connexion(email, mdp, retenir) {
+      const d = await (await demander("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + BASE.cle, { method: "POST",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password: mdp, returnSecureToken: true }) })).json();
+      garder({ jeton: d.idToken, cle: d.refreshToken, uid: d.localId, fin: Date.now() + d.expiresIn * 1000 }, retenir);
+    },
+    deconnexion() { garder(null); },
+  };
+})();

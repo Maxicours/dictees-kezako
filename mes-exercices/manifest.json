@@ -1,0 +1,16 @@
+{
+  "name": "Les exercices de Prof Kézako",
+  "short_name": "Prof Kézako",
+  "lang": "fr-BE",
+  "id": "./",
+  "start_url": "./",
+  "scope": "../",
+  "display": "standalone",
+  "background_color": "#e4f2ff",
+  "theme_color": "#e4f2ff",
+  "icons": [
+    { "src": "icone-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icone-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icone-pleine-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
