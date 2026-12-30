@@ -40,8 +40,9 @@ const Ligne = {
   },
   deconnexion() { sessionStorage.removeItem('dk-acces'); oublier('acces-prof'); },
   async trouverClasse() {
-    const r = await this.appel(':runQuery', { method: 'POST', prof: true, body: { structuredQuery: { from: [{ collectionId: 'classes' }], where: { fieldFilter: { field: { fieldPath: 'owner' }, op: 'EQUAL', value: { stringValue: this.uid } } }, limit: 1 } } });
-    const nom = r?.[0]?.document?.name;
+    const r = await this.appel(':runQuery', { method: 'POST', prof: true, body: { structuredQuery: { from: [{ collectionId: 'classes' }], where: { fieldFilter: { field: { fieldPath: 'owner' }, op: 'EQUAL', value: { stringValue: this.uid } } }, limit: 5 } } });
+    // « zzzzzzzz-… » : réglages des exercices de l'école, ce n'est pas une classe
+    const nom = r?.map(x => x.document?.name).find(n => n && !n.split('/').pop().startsWith('zzzzzzzz'));
     if (nom) ecrire('code-classe', nom.split('/').pop());
     return this.classe;
   },
@@ -114,6 +115,15 @@ const Reglages = {
   /* Date d'ouverture choisie par le prof, jamais après la dictée elle-même */
   ouvertureChoisie(id) { const o = this.data.ouvertures?.[id]; return /^\d{4}-\d\d-\d\d$/.test(o) ? (o > this.date(id) ? this.date(id) : o) : null; },
   ouverture(id) { return this.ouvertureChoisie(id) || this.ouvertureAuto(id); },
+  /* Premier jour où les élèves la voient (avancé à aujourd'hui si le prof l'a ouverte à la main) */
+  debut(id) { const o = this.ouverture(id), auj = iso(new Date()); return this.acces(id) === 'o' && auj < o ? auj : o; },
+  /* Retient les deux dates d'une dictée ; une ouverture égale à la règle générale reste automatique */
+  poser(id, o, d, ouvrir) {
+    const R = this.data;
+    R.dates = { ...R.dates, [id]: d }; R.ouvertures = { ...R.ouvertures, [id]: o };
+    if (o === this.ouvertureAuto(id)) delete R.ouvertures[id];
+    if (R.acces && (ouvrir || R.acces[id] === 'o')) delete R.acces[id];
+  },
   acces(id) { return { o: 'o', f: 'f' }[this.data.acces?.[id]] || ''; },
   ouverte(id) { const a = this.acces(id); return a ? a === 'o' : iso(new Date()) >= this.ouverture(id); },
   /* Dictée conseillée à l'élève : la prochaine déjà ouverte, sinon la dernière passée */
@@ -144,6 +154,7 @@ function normaliser(p) {
   if (Array.isArray(p?.objets)) q.objets = p.objets.filter(o => OBJETS[o]);
   for (const [k, v] of Object.entries(p?.equipe || {})) if (OBJETS[v]?.type === k) q.equipe[k] = v;
   for (const id of ORDRE) { const d = p?.d?.[id]; if (d) q.d[id] = { n: [0, 1, 2, 3, 4].map(i => Math.min(100, num(d.n?.[i]))), j: Object.fromEntries(JEUX.map(({ id: k }) => [k, Math.min(3, num(d.j?.[k]))])) }; }
+  if (p?.jx && typeof p.jx === 'object') q.jx = p.jx; // résultats des jeux du menu : conservés tels quels
   if (Array.isArray(p?.hist)) q.hist = p.hist.filter(h => h && DICTEES[h.d]).slice(-150).map(h => ({ t: num(h.t), d: String(h.d), k: String(h.k).slice(0, 8), b: num(h.b), n: num(h.n), f: (Array.isArray(h.f) ? h.f : []).map(String).slice(0, 20), ...(Array.isArray(h.m) && { m: h.m.map(String).slice(0, 20) }) }));
   return q;
 }
@@ -151,6 +162,7 @@ function fusionner(p, q) {
   p.etoiles = Math.max(p.etoiles, q.etoiles); p.depense = Math.max(p.depense, q.depense);
   p.objets = [...new Set([...p.objets, ...q.objets])];
   p.visite ||= q.visite;
+  if (q.jx) p.jx = q.jx;
   if (q.maj > p.maj) p.equipe = q.equipe;
   for (const [id, d] of Object.entries(q.d)) {
     const e = dossier(p, id);

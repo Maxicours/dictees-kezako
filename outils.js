@@ -120,13 +120,15 @@ function confettis(n = 90) {
   })();
 }
 
-/* ---------- QR code (mode octets, correction M, versions 1 à 10) ---------- */
+/* ---------- QR code (mode octets ; versions 1 à 10 en correction M, 11 à 25 en correction L pour la liste de classe) ---------- */
 function qrMatrice(texte) {
   const oct = [...new TextEncoder().encode(texte)];
-  const TOT = [26, 44, 70, 100, 134, 172, 196, 242, 292, 346], EC = [10, 16, 26, 18, 24, 16, 18, 22, 22, 26], NB = [1, 1, 1, 2, 2, 4, 4, 4, 5, 5];
-  const AL = [[], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34], [6, 22, 38], [6, 24, 42], [6, 26, 46], [6, 28, 50]];
-  let v = 1; while (v <= 10 && (TOT[v - 1] - EC[v - 1] * NB[v - 1]) * 8 < 4 + (v > 9 ? 16 : 8) + oct.length * 8) v++;
-  if (v > 10) throw new Error('Adresse trop longue');
+  const TOT = [26, 44, 70, 100, 134, 172, 196, 242, 292, 346, 404, 466, 532, 581, 655, 733, 815, 901, 991, 1085, 1156, 1258, 1364, 1474, 1588],
+    EC = [10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 20, 24, 26, 30, 22, 24, 28, 30, 28, 28, 28, 28, 30, 30, 26], NB = [1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 4, 4, 4, 4, 6, 6, 6, 6, 7, 8, 8, 9, 9, 10, 12];
+  const AL = [[], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34], [6, 22, 38], [6, 24, 42], [6, 26, 46], [6, 28, 50],
+    [6, 30, 54], [6, 32, 58], [6, 34, 62], [6, 26, 46, 66], [6, 26, 48, 70], [6, 26, 50, 74], [6, 30, 54, 78], [6, 30, 56, 82], [6, 30, 58, 86], [6, 34, 62, 90], [6, 28, 50, 72, 94], [6, 26, 50, 74, 98], [6, 30, 54, 78, 102], [6, 28, 54, 80, 106], [6, 32, 58, 84, 110]];
+  let v = 1; while (v <= 25 && (TOT[v - 1] - EC[v - 1] * NB[v - 1]) * 8 < 4 + (v > 9 ? 16 : 8) + oct.length * 8) v++;
+  if (v > 25) throw new Error('Adresse trop longue');
   const nd = TOT[v - 1] - EC[v - 1] * NB[v - 1], bits = [];
   const add = (val, n) => { for (let i = n - 1; i >= 0; i--) bits.push(val >> i & 1); };
   add(4, 4); add(oct.length, v > 9 ? 16 : 8); oct.forEach(b => add(b, 8));
@@ -147,7 +149,7 @@ function qrMatrice(texte) {
   const A = AL[v - 1], z = A.length - 1;
   A.forEach((ax, i) => A.forEach((ay, j) => { if ((i === 0 && j === 0) || (i === 0 && j === z) || (i === z && j === 0)) return; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) set(ax + dx, ay + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1); }));
   const format = m => {
-    const d = m; let r = d; for (let i = 0; i < 10; i++) r = (r << 1) ^ ((r >>> 9) * 0x537);
+    const d = v > 10 ? 8 | m : m; let r = d; for (let i = 0; i < 10; i++) r = (r << 1) ^ ((r >>> 9) * 0x537);
     const b = (d << 10 | r) ^ 0x5412, g = i => b >>> i & 1;
     for (let i = 0; i <= 5; i++) set(8, i, g(i));
     set(8, 7, g(6)); set(8, 8, g(7)); set(7, 8, g(8));

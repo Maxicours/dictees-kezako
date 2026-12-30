@@ -6,6 +6,9 @@ const CONFIG = {
   // (ou dans l'espace prof, une fois le suivi en ligne activé).
   codeProf: '2206',
 
+  // Adresse du menu principal (exercices de l'école + dictées)
+  menu: '../mes-exercices/index.html',
+
   // true = tous les niveaux ouverts d'office ; false = on les débloque un par un
   niveauxLibres: false,
 

@@ -4,16 +4,26 @@ function demanderCode(texte, ok) {
   $('form', f).onsubmit = e => { e.preventDefault(); if ($('#code', f).value.trim() === Reglages.code) { f.fermer(); ok(); } else { $('#code', f).value = ''; $('#code', f).focus(); Son.jouer('non'); info('Ce n’est pas le bon code.'); } };
 }
 /* Sur l'appareil où le prof reste connecté, le code n'est plus demandé */
-const ouvrirProf = () => Ligne.retenu ? prof() : demanderCode('Espace réservé au prof.', prof);
-const VERSION = '26 décembre 2026';
-const ONGLETS = { classe: 'Dictée en classe', suivi: 'Suivi', cartes: 'Élèves et cartes', dates: 'Calendrier', revisions: 'Révisions', reglages: 'QR code et réglages' };
+const ouvrirProf = () => Ligne.jeton ? prof() : demanderCode('Espace réservé au prof.', prof);
+const VERSION = '30 décembre 2026';
+/* Les 4 espaces du prof, communs avec le menu : les mêmes onglets que dans mes-exercices/prof.js.
+   Une adresse qui commence par # est une page du menu ; les autres sont ici. */
+const ESPACES = [
+  ['📅', 'Programmer', { '#prof': 'Ma semaine', dates: 'Calendrier des dictées', revisions: 'Mots des révisions', classe: 'Tablette d’aide' }],
+  ['📊', 'Résultats', { '#suivi': 'Jeux', suivi: 'Dictées' }],
+  ['👥', 'Élèves', { cartes: 'Prénoms et cartes', qr: 'QR code des dictées' }],
+  ['⚙️', 'Réglages', { '#prof/reglages': 'École et jeux', reglages: 'Dictées' }],
+];
+const ONGLETS = Object.fromEntries(ESPACES.flatMap(e => Object.entries(e[2])).filter(([k]) => k[0] !== '#'));
 let onglet = 'classe';
+const lienProf = (k, t, ici) => k[0] === '#' ? `<a href="${CONFIG.menu}${k}" ${ici ? 'aria-current="true"' : ''}>${t}</a>` : `<button data-t="${k}" ${ici ? 'aria-current="page"' : ''}>${t}</button>`;
 function prof(o = onglet) {
   onglet = typeof o === 'string' ? o : onglet;
   page(`${entete('Espace prof', () => P ? accueil() : connexion())}
-    <div class="onglets" role="tablist">${Object.entries(ONGLETS).map(([k, t]) => `<button role="tab" aria-selected="${k === onglet}" data-t="${k}">${t}</button>`).join('')}</div><div id="volet"></div><p class="version">Version du ${VERSION}</p>`, 'prof');
+    <nav class="espaces" aria-label="Espace prof">${ESPACES.map(([i, t, p]) => lienProf(Object.keys(p)[0], `<i aria-hidden="true">${i}</i>${t}`, onglet in p)).join('')}</nav>
+    <nav class="sous" aria-label="Pages">${Object.entries(ESPACES.find(e => onglet in e[2])[2]).map(([k, t]) => lienProf(k, t, k === onglet)).join('')}</nav><div id="volet"></div><p class="version">Version du ${VERSION}</p>`, 'prof');
   $$('[data-t]').forEach(b => b.onclick = () => prof(b.dataset.t));
-  ({ classe: voletClasse, suivi: voletSuivi, cartes: voletCartes, dates: voletDates, revisions: voletRevisions, reglages: voletReglages })[onglet]($('#volet'));
+  ({ classe: voletClasse, suivi: voletSuivi, cartes: voletCartes, dates: voletDates, revisions: voletRevisions, qr: voletQr, reglages: voletReglages })[onglet]($('#volet'));
 }
 
 /* ---------- Dictée en classe ---------- */
@@ -128,7 +138,7 @@ async function voletSuivi(v) {
     try { if (!Ligne.classe) await Ligne.trouverClasse(); l = Ligne.classe ? await Ligne.eleves() : []; }
     catch (e) { if (!v.isConnected) return; if (e.status === 401 || e.status === 403) { Ligne.deconnexion(); return formConnexion(v, 'Ta session a expiré, reconnecte-toi.'); } v.innerHTML = '<p class="carte">Impossible de joindre la base en ligne. Vérifie la connexion internet, puis rouvre cet onglet.</p>'; return; }
     if (!v.isConnected) return;
-    if (!Ligne.classe) { v.innerHTML = '<p class="carte">Ta classe n’existe pas encore. Crée-la dans « QR code et réglages ».</p>'; return; }
+    if (!Ligne.classe) { v.innerHTML = '<p class="carte">Ta classe n’existe pas encore. Crée-la dans « Élèves », puis « QR code des dictées ».</p>'; return; }
   } else l = Profils.tous();
   let id = Reglages.courante();
   const dessin = () => {
@@ -171,7 +181,7 @@ function imprimer(html, ...canvas) { // un <canvas> copié est vide : on le remp
 async function voletCartes(v) {
   if (!Ligne.active) { v.innerHTML = '<section class="carte"><h1>Élèves et cartes</h1><p>Les cartes à code secret servent au suivi en ligne. Il n’est pas encore activé : le fichier GUIDE.md explique comment faire.</p></section>'; return; }
   if (!Ligne.jeton) return formConnexion(v);
-  if (!Ligne.classe) { v.innerHTML = '<p class="carte">Crée d’abord ta classe dans « QR code et réglages ».</p>'; return; }
+  if (!Ligne.classe) { v.innerHTML = '<p class="carte">Crée d’abord ta classe dans « QR code des dictées », juste au-dessus.</p>'; return; }
   v.innerHTML = '<p class="carte">Chargement…</p>';
   let l; try { l = await Ligne.eleves(); } catch (e) { if (!v.isConnected) return; if (e.status === 401 || e.status === 403) { Ligne.deconnexion(); return formConnexion(v, 'Ta session a expiré, reconnecte-toi.'); } v.innerHTML = '<p class="carte">Impossible de joindre la base en ligne.</p>'; return; }
   if (!v.isConnected) return;
@@ -181,7 +191,9 @@ async function voletCartes(v) {
     <section class="carte"><h1>${l.length} élève${l.length > 1 ? 's' : ''}</h1>${l.some(p => !Noms.liste[p.code]) ? '<p class="note">Certains prénoms sont inconnus sur cet appareil. Recharge ta liste sauvegardée, ou écris-les ici.</p>' : ''}
     <ul class="codes">${l.map(p => `<li><code>${esc(p.code)}</code><input data-c="${esc(p.code)}" maxlength="24" value="${esc(Noms.liste[p.code] || '')}" placeholder="Prénom" aria-label="Prénom pour ${esc(p.code)}"></li>`).join('')}</ul>
     <div class="rangee"><button class="btn" data-pc ${l.length ? '' : 'disabled'}>Imprimer les cartes</button><button class="btn doux" data-sv ${l.length ? '' : 'disabled'}>Sauvegarder la liste</button><label class="btn doux">Recharger une liste<input type="file" id="fi" accept=".json" hidden></label></div>
-    <p class="aide">Sauvegarde la liste sur ton ordinateur : sans elle, impossible de savoir quel code appartient à qui.</p></section>`;
+    <p class="aide">Sauvegarde la liste sur ton ordinateur : sans elle, impossible de savoir quel code appartient à qui.</p></section>
+    <section class="carte"><h1>Tablettes de la classe</h1><p>Affiche ce QR code sur ton écran et scanne-le une fois avec chaque tablette de l’école. Les élèves n’auront plus qu’à toucher leur prénom. À refaire si la liste change.</p>
+    <button class="btn" data-tab ${l.some(p => Noms.liste[p.code]) ? '' : 'disabled'}>Préparer les tablettes</button></section>`;
   $('form', v).onsubmit = async e => {
     e.preventDefault(); const ns = $('#ns').value.split(/[\n,;]+/).map(x => x.trim()).filter(Boolean).slice(0, 40); if (!ns.length) return $('#ns').focus();
     $('form .btn', v).disabled = true; let n = 0;
@@ -193,6 +205,14 @@ async function voletCartes(v) {
     const qr = l.map(p => qrCanvas(adresse(p.code), 6));
     imprimer(`<div class="planche">${l.map(p => `<div class="carte-eleve"><canvas></canvas><div>${kezako()}<b>${esc(Noms.liste[p.code] || '')}</b><span>Mon code secret</span><code>${esc(p.code)}</code></div></div>`).join('')}</div>`, ...qr);
   };
+  $('[data-tab]').onclick = () => {
+    const connus = l.filter(p => Noms.liste[p.code]), local = !/^https:/.test(location.protocol);
+    // Tout est après le « # » : cette partie d'une adresse n'est jamais envoyée au site.
+    const liste = connus.map(p => encodeURIComponent(Noms.liste[p.code].replace(/[~!]/g, ' ')) + '~' + p.code.replace('-', '')).join('!');
+    const f = fenetre(`<h2>Scanne avec chaque tablette</h2>${local ? '<p class="note">La page n’est pas encore en ligne : ce QR code ne marchera pas sur les tablettes.</p>' : ''}<div class="qr-liste"></div><p>${connus.length} prénom${connus.length > 1 ? 's' : ''}${connus.length < l.length ? ` sur ${l.length} : complète d’abord les prénoms manquants` : ''}. <b>Réservé à l’école :</b> ce code contient toute la classe. Ne l’imprime pas et ne l’envoie pas aux familles ; elles reçoivent la carte de leur enfant.</p>`);
+    try { const c = qrCanvas(new URL(CONFIG.menu, location.href).href + '#c=' + Ligne.classe + '&l=' + liste, 6); c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'QR code des tablettes'); $('.qr-liste', f).append(c); }
+    catch { $('.qr-liste', f).textContent = 'La liste est trop longue pour un QR code.'; }
+  };
   $('[data-sv]').onclick = () => { const a = document.createElement('a'), u = URL.createObjectURL(new Blob([JSON.stringify(Noms.liste, null, 1)], { type: 'application/json' })); a.href = u; a.download = 'codes-eleves-CONFIDENTIEL.json'; a.click(); setTimeout(() => URL.revokeObjectURL(u), 1000); };
   $('#fi').onchange = async e => { try { const o = JSON.parse(await e.target.files[0].text()); let n = 0; for (const [c, nom] of Object.entries(o)) if (lireCode(c) === c && typeof nom === 'string') { Noms.mettre(c, nom); n++; } info(`${n} prénom${n > 1 ? 's' : ''} rechargé${n > 1 ? 's' : ''}.`); voletCartes(v); } catch { info('Ce fichier n’est pas une liste de codes.'); } };
 }
@@ -202,9 +222,9 @@ function semaineSuivante(s) { const d = new Date(s + 'T12:00'); do d.setDate(d.g
 const porteeLocale = () => !(Ligne.active && Ligne.classe && Ligne.jeton);
 async function sauverReglages() {
   try { await Reglages.sauver(); info(porteeLocale() ? 'Enregistré sur cet appareil.' : 'Enregistré pour toute la classe.'); }
-  catch { info('Enregistré ici, mais pas en ligne. Reconnecte-toi dans l’onglet Suivi.'); }
+  catch { info('Enregistré ici, mais pas en ligne. Reconnecte-toi dans « Résultats », puis « Dictées ».'); }
 }
-const notePortee = () => porteeLocale() ? `<p class="note">Ces changements ne valent que pour cet appareil. ${Ligne.active ? 'Connecte-toi dans l’onglet Suivi pour les appliquer à toute la classe.' : 'Pour toute la classe, active le suivi en ligne ou modifie les fichiers (voir GUIDE.md).'}</p>` : '';
+const notePortee = () => porteeLocale() ? `<p class="note">Ces changements ne valent que pour cet appareil. ${Ligne.active ? 'Connecte-toi dans « Résultats », puis « Dictées », pour les appliquer à toute la classe.' : 'Pour toute la classe, active le suivi en ligne ou modifie les fichiers (voir GUIDE.md).'}</p>` : '';
 
 /* ---------- Choix des mots des grosses dictées de révision ---------- */
 const PAR_DICTEE = 3;
@@ -242,14 +262,7 @@ let moisVu = null;
 const plusJours = (s, n) => { const d = new Date(s + 'T12:00'); d.setDate(d.getDate() + n); return iso(d); };
 const ecart = (a, b) => Math.round((new Date(b + 'T12:00') - new Date(a + 'T12:00')) / 864e5);
 const nomCourt = id => DICTEES[id].titre.replace('Révision', 'Rév.');
-const debutBarre = id => { const o = Reglages.ouverture(id), auj = iso(new Date()); return Reglages.acces(id) === 'o' && auj < o ? auj : o; };
-/* Retient les deux bouts d'une barre ; une ouverture égale à la règle générale reste automatique */
-function poserBarre(id, o, d, ouvrir) {
-  const R = Reglages.data;
-  R.dates = { ...R.dates, [id]: d }; R.ouvertures = { ...R.ouvertures, [id]: o };
-  if (o === Reglages.ouvertureAuto(id)) delete R.ouvertures[id];
-  if (R.acces && (ouvrir || R.acces[id] === 'o')) delete R.acces[id];
-}
+const debutBarre = id => Reglages.debut(id), poserBarre = (...x) => Reglages.poser(...x);
 function voletDates(v) {
   const auj = iso(new Date()), c = Reglages.courante(); moisVu ??= Reglages.date(c).slice(0, 7);
   let essai = null; // barre en train d'être étirée : { id, o, d }
@@ -339,18 +352,14 @@ function voletDates(v) {
   };
 }
 
-/* ---------- QR code et réglages ---------- */
-function voletReglages(v) {
+/* ---------- QR code ---------- */
+function voletQr(v) {
   const local = /^(localhost|127\.|\[::1\])/.test(location.hostname) || location.protocol === 'file:';
   const url = adresse();
   const manque = Ligne.active && !Ligne.classe;
-  v.innerHTML = `<section class="carte qr"><h1>Le QR code de l’année</h1>
+  v.innerHTML = `<section class="carte qr"><h1>Le QR code des dictées</h1>
     ${local ? '<p class="note">La page n’est pas encore en ligne : ce QR code ne marchera pas chez les élèves. Reviens ici depuis l’adresse publique.</p>' : ''}
-    ${manque ? `<p class="note">Crée d’abord ta classe : le QR code doit contenir son code pour que le suivi fonctionne.</p>${Ligne.jeton ? '<button class="btn" data-cree>Créer ma classe</button>' : '<button class="btn" data-co>Me connecter</button>'}` : `<div class="a-imprimer"><h2>Entraîne-toi avec Prof Kézako !</h2><div class="code"></div>${kezako()}<p>Scanne ce code, puis écris ton prénom${Ligne.active ? ' et le code secret de ta carte' : ''}.</p></div><p class="adresse">${esc(url)}</p><div class="rangee"><button class="btn" data-dl>Télécharger l’image</button><button class="btn doux" data-im>Imprimer l’affiche</button></div>`}</section>
-    <form class="carte formulaire"><h1>Réglages</h1>${notePortee()}
-    <label>Code de l’espace prof<input id="cp" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="Nouveau code"></label>
-    <label class="choix"><input type="checkbox" id="li" ${Reglages.libre ? 'checked' : ''}><span><b>Ouvrir tous les niveaux</b><small>Sinon, il faut 60 % à un niveau pour ouvrir le suivant.</small></span></label>
-    <button class="btn">Enregistrer</button></form>`;
+    ${manque ? `<p class="note">Crée d’abord ta classe : le QR code doit contenir son code pour que le suivi fonctionne.</p>${Ligne.jeton ? '<button class="btn" data-cree>Créer ma classe</button>' : '<button class="btn" data-co>Me connecter</button>'}` : `<div class="a-imprimer"><h2>Entraîne-toi avec Prof Kézako !</h2><div class="code"></div>${kezako()}<p>Scanne ce code, puis écris ton prénom${Ligne.active ? ' et le code secret de ta carte' : ''}.</p></div><p class="adresse">${esc(url)}</p><div class="rangee"><button class="btn" data-dl>Télécharger l’image</button><button class="btn doux" data-im>Imprimer l’affiche</button></div>`}</section>`;
   if (!manque) {
     try { const c = qrCanvas(url); c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'QR code'); $('.code', v).append(c);
       $('[data-dl]').onclick = () => { const a = document.createElement('a'); a.href = c.toDataURL('image/png'); a.download = 'qr-dictees-kezako.png'; a.click(); };
@@ -359,5 +368,13 @@ function voletReglages(v) {
   }
   if ($('[data-co]')) $('[data-co]').onclick = () => prof('suivi');
   if ($('[data-cree]')) $('[data-cree]').onclick = async e => { e.target.disabled = true; try { await Ligne.trouverClasse() || await Ligne.creerClasse(); prof(); } catch { info('Création impossible. Vérifie les règles Firestore.'); e.target.disabled = false; } };
+}
+
+/* ---------- Réglages des dictées ---------- */
+function voletReglages(v) {
+  v.innerHTML = `<form class="carte formulaire"><h1>Réglages des dictées</h1>${notePortee()}
+    <label>Code de l’espace prof<input id="cp" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="Nouveau code"></label>
+    <label class="choix"><input type="checkbox" id="li" ${Reglages.libre ? 'checked' : ''}><span><b>Ouvrir tous les niveaux</b><small>Sinon, il faut 60 % à un niveau pour ouvrir le suivant.</small></span></label>
+    <button class="btn">Enregistrer</button></form>`;
   $('form', v).onsubmit = async e => { e.preventDefault(); const c = $('#cp').value.trim(); if (c && c.length < 4) return info('Choisis un code d’au moins 4 caractères.'); if (c) Reglages.data.codeProf = c; Reglages.data.libre = $('#li').checked; await sauverReglages(); $('#cp').value = ''; };
 }

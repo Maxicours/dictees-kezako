@@ -580,3 +580,16 @@ code{font-family:ui-monospace,Consolas,monospace;font-weight:700}
 .pages{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px}.pages button{background:rgba(255,255,255,.75);border-radius:99px;font-weight:700;min-height:38px;padding:2px;font-size:.92rem;white-space:nowrap}.pages [aria-selected=true]{background:var(--encre);color:#fff}
 @media (max-width:620px){.pages button{font-size:.78rem;min-height:36px}}
 @media (max-width:620px){.barre-choix{position:static}}
+
+/* Retour au menu principal et onglet vers les exercices */
+a.rond{color:inherit;text-decoration:none}
+.entree .heros .menu{position:absolute;top:12px;left:12px;z-index:1}
+.onglets a{display:flex;align-items:center;white-space:nowrap;padding:10px 16px;border-radius:99px;font-weight:700;background:rgba(255,255,255,.7);min-height:44px;color:inherit;text-decoration:none}
+.qr-liste{display:grid;place-items:center}.qr-liste canvas{width:min(100%,62vh,560px);height:auto;image-rendering:pixelated}
+
+/* ---------- Espace prof : 4 espaces, puis les pages de l'espace (identique dans le menu et les dictées) ---------- */
+.espaces{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;width:100%}.espaces>*,.sous>*{display:flex;align-items:center;justify-content:center;gap:8px;font:inherit;font-weight:800;color:inherit;text-decoration:none;text-align:center;border:0;cursor:pointer}
+.espaces>*{min-height:58px;padding:8px;border-radius:18px;background:#fff;box-shadow:0 3px 0 #c9d5e8;font-size:1.1rem}.espaces i{font-style:normal;font-size:1.4rem}.espaces [aria-current]{background:var(--encre);color:#fff;box-shadow:none}
+.sous{display:flex;flex-wrap:wrap;gap:6px 8px;width:100%}.sous>*{min-height:44px;padding:8px 16px;border-radius:99px;background:rgba(255,255,255,.55);font-weight:700}.sous [aria-current]{background:#fff;outline:3px solid var(--encre)}
+@media (max-width:620px){.espaces{gap:5px}.espaces>*{flex-direction:column;gap:2px;font-size:.82rem;padding:6px 2px;border-radius:14px}.sous>*{padding:8px 12px;font-size:.95rem}}
+.espaces{margin-bottom:10px}.sous{margin-bottom:16px}

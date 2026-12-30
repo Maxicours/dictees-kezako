@@ -13,11 +13,14 @@ const ouvert = (id, n) => n <= 1 || Reglages.libre || (P.d[id]?.n[n - 1] || 0) >
 const niveauEtoiles = pc => pc === 100 ? 3 : pc >= 80 ? 2 : pc >= 60 ? 1 : 0;
 const progres = (p, id) => { const n = p.d[id]?.n || []; return [1, 2, 3, 4].reduce((s, i) => s + niveauEtoiles(n[i] || 0), 0) / 12; };
 
+/* Flèche vers le menu principal (ou vers « Mes jeux » si l'élève vient d'une tuile) */
+const versMenu = () => `<a class="rond menu" href="${CONFIG.menu}${Tuile.etat ? '#ecole' : ''}" aria-label="Retour au menu principal">${I.retour}</a>`;
+
 /* ---------- Prénom ---------- */
 let codeCarte = '';
 function connexion() {
   P = null; const l = Profils.tous(), enLigne = Ligne.active && Ligne.classe;
-  ecran(`<div class="heros">${decor()}${kezako({}, 'danse')}</div>
+  ecran(`<div class="heros">${decor()}${kezako({}, 'danse')}${versMenu()}</div>
     <div class="carte"><h1>Les dictées de Prof Kézako</h1>
     ${l.length ? `<div class="prenoms">${l.map(p => `<button class="btn doux mini" data-id="${p.id}">${esc(p.nom)}</button>`).join('')}</div>` : ''}
     <form><label>${l.length ? 'Ou écris ton prénom' : 'Comment t’appelles-tu ?'}<input id="prenom" maxlength="24" placeholder="Ton prénom" autocomplete="off" autocapitalize="words" spellcheck="false"></label>
@@ -42,10 +45,10 @@ function connexion() {
     fusionner(p, d); p.code = code; codeCarte = ''; entrer(p);
   };
 }
-function entrer(p) { P = p; ecrire('dernier', p.id); Profils.sauver(p); Son.jouer('ok'); accueil(); if (!P.visite) Visite.lancer(); }
+function entrer(p) { P = p; ecrire('dernier', p.id); try { p.code ? sessionStorage.setItem('jeux-qui', p.code) : sessionStorage.removeItem('jeux-qui'); } catch {} Profils.sauver(p); Son.jouer('ok'); accueil(); if (!P.visite) Visite.lancer(); }
 
 /* ---------- Accueil ---------- */
-const barre = () => `<header class="tete"><button class="joueur" data-changer aria-label="Changer d’élève"><i>${esc(P.nom[0])}</i><span>${esc(P.nom)}</span></button>${serie(P) > 1 ? `<span class="bourse serie" aria-label="${serie(P)} jours d’affilée">${serie(P)} <svg class="ic" viewBox="0 0 24 24"><path d="M12 2c1 4 6 6 6 12a6 6 0 01-12 0c0-3 2-4 2.500-7 1.500 1 2 2 2 3 1.500-2 2-5 1.500-8z" fill="#ff7a59" stroke="#d94f2b" stroke-width="1.300" stroke-linejoin="round"/></svg></span>` : ''}<span class="bourse" aria-label="${solde(P)} étoiles">${solde(P)} ${I.etoile}</span><button class="rond" data-reglages aria-label="Réglages">${I.roue}</button></header>`;
+const barre = () => `<header class="tete">${versMenu()}<button class="joueur" data-changer aria-label="Changer d’élève"><i>${esc(P.nom[0])}</i><span>${esc(P.nom)}</span></button>${serie(P) > 1 ? `<span class="bourse serie" aria-label="${serie(P)} jours d’affilée">${serie(P)} <svg class="ic" viewBox="0 0 24 24"><path d="M12 2c1 4 6 6 6 12a6 6 0 01-12 0c0-3 2-4 2.500-7 1.500 1 2 2 2 3 1.500-2 2-5 1.500-8z" fill="#ff7a59" stroke="#d94f2b" stroke-width="1.300" stroke-linejoin="round"/></svg></span>` : ''}<span class="bourse" aria-label="${solde(P)} étoiles">${solde(P)} ${I.etoile}</span><button class="rond" data-reglages aria-label="Réglages">${I.roue}</button></header>`;
 function accueil() {
   if (!P) return connexion();
   const c = Reglages.proposee(), d = DICTEES[c], j = c && Reglages.date(c), auj = iso(new Date()), pr = Reglages.prochaine();
@@ -136,6 +139,18 @@ function vestiaire(type = 'chapeau') {
   });
 }
 
+/* ---------- Tablette partagée de la classe : on oublie l'élève après 10 minutes sans rien toucher ---------- */
+if (localStorage.getItem('jeux-partagee')) {
+  const REPOS = 10 * 60000, dernierGeste = () => +localStorage.getItem('jeux-actif') || 0;
+  const verifier = () => {
+    if (Date.now() - dernierGeste() < REPOS || Aide.o || !P || $('.prof')) return false;
+    sessionStorage.removeItem('jeux-qui'); oublier('dernier'); location.replace(CONFIG.menu); return true;
+  };
+  localStorage.setItem('jeux-actif', Date.now());
+  for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => { if (!verifier()) localStorage.setItem('jeux-actif', Date.now()); }, true);
+  setInterval(verifier, 20000);
+}
+
 /* ---------- Démarrage ---------- */
 (async () => {
   const c = /[#&]c=([a-z0-9]{6,20})\b/.exec(location.hash)?.[1]; if (c) ecrire('code-classe', c);
@@ -144,6 +159,14 @@ function vestiaire(type = 'chapeau') {
   const enCours = lire('classe'), dernier = lire('dernier');
   if (enCours?.aide && enCours.n) { P = Profils.tous().find(p => p.id === dernier) || null; Aide.o = enCours; Aide.montrer(false); return Reglages.charger(); }
   P = Profils.tous().find(p => codeCarte ? p.code === codeCarte : p.id === dernier) || null;
+  // Arrivée depuis l'espace prof commun : #prof ou #prof=suivi
+  const voulu = /^#prof(?:=(\w+))?$/.exec(location.hash);
+  if (voulu) {
+    if (ONGLETS[voulu[1]]) onglet = voulu[1];
+    if (Ligne.jeton && !Ligne.classe) try { await Ligne.trouverClasse(); } catch {}
+    await Reglages.charger();
+    accueil(); ouvrirProf(); return;
+  }
   accueil();
   await Reglages.charger();
   if ($('.accueil') && P && !Visite.v) accueil();

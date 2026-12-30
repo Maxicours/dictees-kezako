@@ -216,11 +216,18 @@ const Exo = {
 const lancerNiveau = (id, niveau) => niveau === 0 ? observer(id) : Exo.lancer({ id, niveau, mode: 'niveau', mots: niveau === 4 ? melange(motsSeance(P, id)) : motsSeance(P, id) });
 const lancerErreurs = (id, mots) => Exo.lancer({ id, niveau: 2, mode: 'erreurs', mots: DICTEES[id].mots.filter(m => mots.includes(m.mot)).slice(0, DICTEES[id].revision ? 15 : 20) });
 
+/* La dictée peut être une tuile du menu principal : une activité terminée la valide */
+const Tuile = {
+  get etat() { try { return sessionStorage.getItem('jeux-dictee'); } catch { return null; } },
+  valider() { if (this.etat) sessionStorage.setItem('jeux-dictee', 'fait'); },
+};
 function noter(id, k, b, n, f, m, gain) {
+  Tuile.valider();
   P.hist.push({ t: Date.now(), d: id, k, b, n, f: [...new Set(f)], ...(m && { m }) });
   P.hist = P.hist.slice(-150); P.etoiles += gain; dossier(P, id); Profils.sauver(P);
 }
 function ecranFin({ titre, texte, et, gain, faux = [], id, boutons, jeu }) {
+  if (Tuile.etat) boutons = [['Retour à mes jeux', () => { location.href = CONFIG.menu + '#ecole'; }], ...boutons];
   page(`<section class="centre fin">${kezako(P.equipe, 'danse')}<h1>${titre}</h1>${et === null ? '' : etoiles(et)}<p>${texte}</p>
     ${gain ? `<p class="gain">+${gain} ${I.etoile}</p>` : ''}
     ${faux.length ? `<div class="mots-rates"><h2>À revoir</h2>${faux.map(m => `<button class="mot-son" data-m="${esc(m)}">${I.son} ${esc(m)}</button>`).join('')}</div>` : ''}

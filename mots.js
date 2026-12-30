@@ -473,7 +473,7 @@ saison|L'été est ma saison préférée.`,
 };
 
 /* Grosses dictées de révision : 3 mots de chacune des 5 dictées précédentes.
-   C'est le choix de départ, modifiable dans l'espace prof (onglet Révisions).
+   C'est le choix de départ, modifiable dans l'espace prof (Programmer, Mots des révisions).
    Les exercices et les jeux, eux, reprennent tous les mots de ces 5 dictées. */
 const REVISIONS = {
   R1: { titre: 'Révision 1 à 5', mots: 'aimer, aller, après-midi, assez, attention, boisson, bouteille, ça, ceci, chaise, chanson, chat, cinq, classe, combien' },
