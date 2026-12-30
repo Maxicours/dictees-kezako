@@ -64,3 +64,6 @@ L'ouverture des dictées dépend de la date de l'appareil. Un enfant qui change 
 - Celui qui a la carte d'un enfant peut voir ses résultats. Carte perdue : efface l'élève dans « Suivi », puis recrée-lui un code (ses résultats en ligne repartent de zéro).
 - Comme toi, tu peux relier un code à un enfant, le RGPD s'applique toujours. Informe ta direction et les parents ; c'est beaucoup plus simple à expliquer sans prénom en ligne.
 - En fin d'année, efface les élèves dans l'onglet Suivi.
+
+
+
