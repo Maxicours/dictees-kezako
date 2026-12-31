@@ -17,18 +17,20 @@ const progres = (p, id) => { const n = p.d[id]?.n || []; return [1, 2, 3, 4].red
 const versMenu = () => `<a class="rond menu" href="${CONFIG.menu}${Tuile.etat ? '#ecole' : ''}" aria-label="Retour au menu principal">${I.retour}</a>`;
 
 /* ---------- Prénom ---------- */
-let codeCarte = '';
 function connexion() {
-  P = null; const l = Profils.tous(), enLigne = Ligne.active && Ligne.classe;
+  P = null; for (const k of ['dk-invite', 'jeux-invite-res', 'jeux-invite-scores', 'jeux-invite-serie']) sessionStorage.removeItem(k);
+  const partagee = !!localStorage.getItem('jeux-partagee'), l = Profils.tous(), enLigne = Ligne.active && Ligne.classe;
   ecran(`<div class="heros">${decor()}${kezako({}, 'danse')}${versMenu()}</div>
     <div class="carte"><h1>Les dictées de Prof Kézako</h1>
     ${l.length ? `<div class="prenoms">${l.map(p => `<button class="btn doux mini" data-id="${p.id}">${esc(p.nom)}</button>`).join('')}</div>` : ''}
+    ${partagee ? '<button class="btn mini" data-invite>👋 Invité : je viens d’une autre classe</button>' : ''}
     <form><label>${l.length ? 'Ou écris ton prénom' : 'Comment t’appelles-tu ?'}<input id="prenom" maxlength="24" placeholder="Ton prénom" autocomplete="off" autocapitalize="words" spellcheck="false"></label>
-    ${enLigne ? `<label>Ton code secret (sur ta carte)<input id="secret" maxlength="20" placeholder="renard-1234" value="${esc(codeCarte)}" autocomplete="off" autocapitalize="none" spellcheck="false"></label>` : ''}
+    ${enLigne ? `<label>Ton code secret (sur ta carte)<input id="secret" maxlength="20" placeholder="renard-1234" autocomplete="off" autocapitalize="none" spellcheck="false"></label>` : ''}
     <button class="btn grand">C’est parti !</button></form>
     <p class="aide">${enLigne ? 'Ton prénom reste sur cet appareil. Pas de carte ? Laisse le code vide.' : 'Ton prénom reste sur cet appareil.'}</p>
     ${surOrdinateur() ? '<button class="lien" data-prof>Espace prof</button>' : ''}</div>`, 'entree');
   $$('[data-id]').forEach(b => b.onclick = () => entrer(l.find(p => p.id === b.dataset.id)));
+  if ($('[data-invite]')) $('[data-invite]').onclick = () => entrer(Profils.invite());
   if ($('[data-prof]')) $('[data-prof]').onclick = () => ouvrirProf();
   $('form').onsubmit = async e => {
     e.preventDefault(); const brut = $('#prenom').value.trim().replace(/\s+/g, ' '), id = slug(brut), nom = brut && brut[0].toUpperCase() + brut.slice(1);
@@ -42,10 +44,10 @@ function connexion() {
     b.disabled = false;
     if (!d) { info('Ce code n’existe pas. Regarde bien ta carte.'); return $('#secret').focus(); }
     const p = sans && !sans.code ? sans : normaliser({ id: id + '-' + code, nom });
-    fusionner(p, d); p.code = code; codeCarte = ''; entrer(p);
+    fusionner(p, d); p.code = code; entrer(p);
   };
 }
-function entrer(p) { P = p; ecrire('dernier', p.id); try { p.code ? sessionStorage.setItem('jeux-qui', p.code) : sessionStorage.removeItem('jeux-qui'); } catch {} Profils.sauver(p); Son.jouer('ok'); accueil(); if (!P.visite) Visite.lancer(); }
+function entrer(p) { P = p; p.id === INVITE ? oublier('dernier') : ecrire('dernier', p.id); try { p.id === INVITE ? sessionStorage.setItem('jeux-qui', 'sans') : p.code ? sessionStorage.setItem('jeux-qui', p.code) : sessionStorage.removeItem('jeux-qui'); } catch {} Profils.sauver(p); Son.jouer('ok'); accueil(); if (!P.visite) Visite.lancer(); }
 
 /* ---------- Accueil ---------- */
 const barre = () => `<header class="tete">${versMenu()}<button class="joueur" data-changer aria-label="Changer d’élève"><i>${esc(P.nom[0])}</i><span>${esc(P.nom)}</span></button>${serie(P) > 1 ? `<span class="bourse serie" aria-label="${serie(P)} jours d’affilée">${serie(P)} <svg class="ic" viewBox="0 0 24 24"><path d="M12 2c1 4 6 6 6 12a6 6 0 01-12 0c0-3 2-4 2.500-7 1.500 1 2 2 2 3 1.500-2 2-5 1.500-8z" fill="#ff7a59" stroke="#d94f2b" stroke-width="1.300" stroke-linejoin="round"/></svg></span>` : ''}<span class="bourse" aria-label="${solde(P)} étoiles">${solde(P)} ${I.etoile}</span><button class="rond" data-reglages aria-label="Réglages">${I.roue}</button></header>`;
@@ -155,13 +157,13 @@ if (localStorage.getItem('jeux-partagee')) {
 addEventListener('hashchange', () => { if (/[#&]c=/.test(location.hash)) location.reload(); }); // QR code scanné alors que la page est déjà ouverte
 (async () => {
   const c = /[#&]c=([a-z0-9]{6,20})\b/.exec(location.hash)?.[1]; if (c) ecrire('code-classe', c);
-  codeCarte = lireCode(/[#&]e=([a-z]+-\d{4})\b/.exec(location.hash)?.[1]);
-  Voix.charger();
   const aide = +(/[#&]aide=([1-4])\b/.exec(location.hash)?.[1] || 0); // QR code d'aide scanné par le prof
-  if (aide) { history.replaceState(null, '', location.pathname + location.search); oublier('classe'); await Reglages.charger(); return departAide(aide); }
+  if (aide) { Voix.charger(); history.replaceState(null, '', location.pathname + location.search); oublier('classe'); await Reglages.charger(); return departAide(aide); }
+  if (c) return location.replace(CONFIG.menu + location.hash); // carte d'élève (même ancienne) : on entre par le menu principal
+  Voix.charger();
   const enCours = lire('classe'), dernier = lire('dernier');
   if (enCours?.aide && enCours.n) { P = Profils.tous().find(p => p.id === dernier) || null; Aide.o = enCours; Aide.montrer(false); return Reglages.charger(); }
-  P = Profils.tous().find(p => codeCarte ? p.code === codeCarte : p.id === dernier) || null;
+  P = Profils.tous().find(p => p.id === dernier) || (localStorage.getItem('jeux-partagee') && sessionStorage.getItem('jeux-qui') === 'sans' ? Profils.invite() : null);
   // Arrivée depuis l'espace prof commun : #prof ou #prof=suivi
   const voulu = /^#prof(?:=(\w+))?$/.exec(location.hash);
   if (voulu) {

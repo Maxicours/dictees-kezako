@@ -4,7 +4,7 @@
 const ESPACES = [
   ["📅", "Ma journée", { "#prof": "Ma journée" }],
   ["📊", "Résultats", { "#suivi": "Jeux", suivi: "Dictées" }],
-  ["👥", "Élèves", { cartes: "Prénoms et cartes", classe: "Tablettes d'aide", qr: "QR code des dictées" }],
+  ["👥", "Élèves", { cartes: "Prénoms et cartes", classe: "Tablettes d'aide", qr: "QR code du site" }],
   ["⚙️", "Réglages", { "#prof/reglages": "École et jeux", dates: "Calendrier des dictées", revisions: "Mots des révisions", reglages: "Dictées" }],
 ];
 const pageProf = k => k[0] === "#" ? k : LIEN_DICTEES + "#prof=" + k;

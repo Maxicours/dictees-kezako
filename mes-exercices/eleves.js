@@ -2,8 +2,10 @@
 /* Qui joue, et ses résultats. En ligne : seulement le code secret de la carte, jamais de prénom.
    Les cartes, les prénoms et la classe sont ceux du site des dictées (clés « dk-… »). */
 const Eleves = (() => {
-  const lire = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
-  const ecrire = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* stockage refusé */ } };
+  /* Invité (élève d'une autre classe, sur une tablette de l'école) : ses jeux ne sont gardés que le temps de sa visite */
+  const ou = k => k.startsWith("jeux-invite") ? sessionStorage : localStorage;
+  const lire = (k, d) => { try { return JSON.parse(ou(k).getItem(k)) ?? d; } catch { return d; } };
+  const ecrire = (k, v) => { try { ou(k).setItem(k, JSON.stringify(v)); } catch { /* stockage refusé */ } };
   const RACINE = `https://firestore.googleapis.com/v1/projects/${BASE.projet}/databases/(default)/documents`;
   const CODE = /^[a-z]+-\d{4}$/, CLE = /^[\w.-]{1,24}$/;
   const lireCode = s => /^([a-z]+)[ -]*(\d{4})$/.exec(String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim())?.slice(1).join("-") || "";
@@ -63,7 +65,8 @@ const Eleves = (() => {
   try { const q = sessionStorage.getItem("jeux-qui"); if (q === "sans" || CODE.test(q)) qui = q; } catch { /* stockage refusé */ }
   if (repose()) qui = null;
   if (!partagee() && qui === null && profils().length === 1) qui = profils()[0].code; // à la maison : un seul enfant, pas de question
-  const coffre = (code = qui) => "jeux-res-" + (CODE.test(code) ? code : "sans");
+  const invite = () => qui === "sans" && partagee();
+  const coffre = (code = qui) => code === "sans" && invite() ? "jeux-invite-res" : "jeux-res-" + (CODE.test(code) ? code : "sans");
   const garde = code => { const d = lire(coffre(code), {}); return { ...propre(d), attente: !!d.attente }; };
   let res = garde();
 
@@ -128,11 +131,13 @@ const Eleves = (() => {
     },
     get qui() { return qui; },
     get code() { return CODE.test(qui) ? qui : ""; },
-    get nom() { return profils().find(p => p.code === qui)?.nom || ""; },
+    get invite() { return invite(); },
+    get nom() { return invite() ? "Invité" : profils().find(p => p.code === qui)?.nom || ""; },
     get resultats() { return res; },
     garderClasse(c) { ecrire("dk-code-classe", c); },
     choisir(q) {
       qui = q;
+      try { for (const k of ["jeux-invite-res", "jeux-invite-scores", "jeux-invite-serie", "dk-invite"]) sessionStorage.removeItem(k); } catch { /* stockage refusé */ }
       try { q === null ? sessionStorage.removeItem("jeux-qui") : sessionStorage.setItem("jeux-qui", q); } catch { /* idem */ }
       const p = profils().find(x => x.code === q);
       if (p) ecrire("dk-dernier", p.id); // les dictées s'ouvrent au même nom

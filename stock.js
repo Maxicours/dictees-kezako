@@ -210,9 +210,11 @@ function fragiles(p, id) {
   }
   return tous.filter(m => s.has(m));
 }
+const INVITE = '~invite'; // élève d'une autre classe sur une tablette de l'école : rien n'est gardé après sa visite
 const Profils = {
   tous() { return Object.values(lire('profils', {})).map(normaliser).sort((a, b) => b.maj.localeCompare(a.maj)); },
-  ranger(p) { const t = lire('profils', {}); t[p.id] = p; ecrire('profils', t); },
+  invite() { let p; try { p = JSON.parse(sessionStorage.getItem('dk-invite')); } catch {} return Object.assign(normaliser(p || { nom: 'Invité', visite: true }), { id: INVITE }); },
+  ranger(p) { if (p.id === INVITE) { try { sessionStorage.setItem('dk-invite', JSON.stringify(p)); } catch {} return; } const t = lire('profils', {}); t[p.id] = p; ecrire('profils', t); },
   oublier(id) { const t = lire('profils', {}); delete t[id]; ecrire('profils', t); },
   sauver(p) { p.maj = new Date().toISOString(); this.ranger(p); Ligne.envoyer(p); },
 };

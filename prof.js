@@ -13,7 +13,7 @@ const VERSION = '31 décembre 2026';
 const ESPACES = [
   ['📅', 'Ma journée', { '#prof': 'Ma journée' }],
   ['📊', 'Résultats', { '#suivi': 'Jeux', suivi: 'Dictées' }],
-  ['👥', 'Élèves', { cartes: 'Prénoms et cartes', classe: 'Tablettes d’aide', qr: 'QR code des dictées' }],
+  ['👥', 'Élèves', { cartes: 'Prénoms et cartes', classe: 'Tablettes d’aide', qr: 'QR code du site' }],
   ['⚙️', 'Réglages', { '#prof/reglages': 'École et jeux', dates: 'Calendrier des dictées', revisions: 'Mots des révisions', reglages: 'Dictées' }],
 ];
 const ONGLETS = Object.fromEntries(ESPACES.flatMap(e => Object.entries(e[2])).filter(([k]) => k[0] !== '#'));
@@ -51,7 +51,7 @@ function departAide(n) {
 }
 function qrAides(v) {
   const local = /^(localhost|127\.|\[::1\])/.test(location.hostname) || location.protocol === 'file:';
-  v.insertAdjacentHTML('beforeend', !Ligne.classe ? '<p class="carte">Crée d’abord ta classe dans « QR code des dictées » pour avoir les QR codes d’aide.</p>' : `<section class="carte"><h1>Les 4 QR codes d’aide</h1><p>Imprime-les une seule fois. Scanne celui du bon niveau avec la tablette : l’aide s’ouvre sur la prochaine dictée du calendrier, sans adresse mail ni mot de passe. Garde la feuille avec toi.</p>${local ? '<p class="note">La page n’est pas en ligne ici : imprime-les depuis l’adresse publique.</p>' : ''}
+  v.insertAdjacentHTML('beforeend', !Ligne.classe ? '<p class="carte">Crée d’abord ta classe dans « QR code du site » pour avoir les QR codes d’aide.</p>' : `<section class="carte"><h1>Les 4 QR codes d’aide</h1><p>Imprime-les une seule fois. Scanne celui du bon niveau avec la tablette : l’aide s’ouvre sur la prochaine dictée du calendrier, sans adresse mail ni mot de passe. Garde la feuille avec toi.</p>${local ? '<p class="note">La page n’est pas en ligne ici : imprime-les depuis l’adresse publique.</p>' : ''}
     <div class="qr-aides">${Object.entries(AIDES).map(([k, [t]]) => `<div class="qr-aide"><div data-qa="${k}"></div><b>Aide ${k}</b><span>${t}</span></div>`).join('')}</div><button class="btn" data-ia>Imprimer les 4 QR codes</button></section>`);
   if (!Ligne.classe) return;
   const qr = Object.keys(AIDES).map(k => { const c = qrCanvas(lienAide(k), 6); c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'QR code de l’aide ' + k); $(`[data-qa="${k}"]`, v).append(c); return c; });
@@ -161,7 +161,7 @@ async function voletSuivi(v) {
     try { if (!Ligne.classe) await Ligne.trouverClasse(); l = Ligne.classe ? await Ligne.eleves() : []; }
     catch (e) { if (!v.isConnected) return; if (e.status === 401 || e.status === 403) { Ligne.deconnexion(); return formConnexion(v, 'Ta session a expiré, reconnecte-toi.'); } v.innerHTML = '<p class="carte">Impossible de joindre la base en ligne. Vérifie la connexion internet, puis rouvre cet onglet.</p>'; return; }
     if (!v.isConnected) return;
-    if (!Ligne.classe) { v.innerHTML = '<p class="carte">Ta classe n’existe pas encore. Crée-la dans « Élèves », puis « QR code des dictées ».</p>'; return; }
+    if (!Ligne.classe) { v.innerHTML = '<p class="carte">Ta classe n’existe pas encore. Crée-la dans « Élèves », puis « QR code du site ».</p>'; return; }
   } else l = Profils.tous();
   let id = Reglages.courante();
   const dessin = () => {
@@ -195,7 +195,8 @@ function formConnexion(v, msg = 'Connecte-toi avec le compte prof créé dans Fi
 }
 
 /* ---------- Élèves et cartes ---------- */
-const adresse = code => location.origin.replace('null', 'file://') + location.pathname.replace(/index\.html$/, '') + (Ligne.active && Ligne.classe ? '#c=' + Ligne.classe + (code ? '&e=' + code : '') : '');
+/* Les QR codes des élèves ouvrent le menu principal : exercices de l'école et dictées */
+const adresse = code => new URL(CONFIG.menu, location.href).href.replace(/index\.html$/, '') + (Ligne.active && Ligne.classe ? '#c=' + Ligne.classe + (code ? '&e=' + code : '') : '');
 function imprimer(html, ...canvas) { // un <canvas> copié est vide : on le remplace par son image
   const d = document.createElement('div'); d.id = 'impression'; d.innerHTML = html;
   $$('canvas', d).forEach((c, i) => { const im = new Image(); im.src = canvas[i].toDataURL(); im.alt = ''; c.replaceWith(im); });
@@ -204,7 +205,7 @@ function imprimer(html, ...canvas) { // un <canvas> copié est vide : on le remp
 async function voletCartes(v) {
   if (!Ligne.active) { v.innerHTML = '<section class="carte"><h1>Élèves et cartes</h1><p>Les cartes à code secret servent au suivi en ligne. Il n’est pas encore activé : le fichier GUIDE.md explique comment faire.</p></section>'; return; }
   if (!Ligne.jeton) return formConnexion(v);
-  if (!Ligne.classe) { v.innerHTML = '<p class="carte">Crée d’abord ta classe dans « QR code des dictées », juste au-dessus.</p>'; return; }
+  if (!Ligne.classe) { v.innerHTML = '<p class="carte">Crée d’abord ta classe dans « QR code du site », juste au-dessus.</p>'; return; }
   v.innerHTML = '<p class="carte">Chargement…</p>';
   let l; try { l = await Ligne.eleves(); } catch (e) { if (!v.isConnected) return; if (e.status === 401 || e.status === 403) { Ligne.deconnexion(); return formConnexion(v, 'Ta session a expiré, reconnecte-toi.'); } v.innerHTML = '<p class="carte">Impossible de joindre la base en ligne.</p>'; return; }
   if (!v.isConnected) return;
@@ -380,12 +381,12 @@ function voletQr(v) {
   const local = /^(localhost|127\.|\[::1\])/.test(location.hostname) || location.protocol === 'file:';
   const url = adresse();
   const manque = Ligne.active && !Ligne.classe;
-  v.innerHTML = `<section class="carte qr"><h1>Le QR code des dictées</h1>
+  v.innerHTML = `<section class="carte qr"><h1>Le QR code du site</h1><p>Il ouvre le menu principal : les exercices de l’école et les dictées. Le même pour tous les élèves.</p>
     ${local ? '<p class="note">La page n’est pas encore en ligne : ce QR code ne marchera pas chez les élèves. Reviens ici depuis l’adresse publique.</p>' : ''}
     ${manque ? `<p class="note">Crée d’abord ta classe : le QR code doit contenir son code pour que le suivi fonctionne.</p>${Ligne.jeton ? '<button class="btn" data-cree>Créer ma classe</button>' : '<button class="btn" data-co>Me connecter</button>'}` : `<div class="a-imprimer"><h2>Entraîne-toi avec Prof Kézako !</h2><div class="code"></div>${kezako()}<p>Scanne ce code, puis écris ton prénom${Ligne.active ? ' et le code secret de ta carte' : ''}.</p></div><p class="adresse">${esc(url)}</p><div class="rangee"><button class="btn" data-dl>Télécharger l’image</button><button class="btn doux" data-im>Imprimer l’affiche</button></div>`}</section>`;
   if (!manque) {
     try { const c = qrCanvas(url); c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'QR code'); $('.code', v).append(c);
-      $('[data-dl]').onclick = () => { const a = document.createElement('a'); a.href = c.toDataURL('image/png'); a.download = 'qr-dictees-kezako.png'; a.click(); };
+      $('[data-dl]').onclick = () => { const a = document.createElement('a'); a.href = c.toDataURL('image/png'); a.download = 'qr-prof-kezako.png'; a.click(); };
     } catch { $('.code', v).textContent = 'Adresse trop longue pour un QR code.'; }
     $('[data-im]').onclick = () => imprimer($('.a-imprimer', v).outerHTML, $('.code canvas', v));
   }

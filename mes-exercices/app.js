@@ -57,7 +57,7 @@ const motDuJour = () => { const r = Verrous.reglages; return r.mot && (!r.motFin
 const quiJoue = (titre = "Tu joues avec le compte de", retour = null) => el(retour ? "header" : "div", { class: "quiJoue" },
   retour ? el("button", { class: "rond", type: "button", "aria-label": "Retour", onclick: () => { location.hash = retour; } }, "←") : null,
   el(retour ? "h1" : "p", { tabindex: retour ? "-1" : null }, ...(Eleves.nom ? [el("small", {}, titre), Eleves.nom] : [titre])),
-  Eleves.nom || Eleves.qui === "sans" && Eleves.classe() ? el("button", { type: "button", class: "btn pasMoi", onclick: () => { changerEleve(null); location.hash = Eleves.profils().length ? "#ecole" : "#"; afficher(); } }, "Ce n'est pas moi") : null);
+  Eleves.nom || Eleves.qui === "sans" && Eleves.classe() ? el("button", { type: "button", class: "btn pasMoi", onclick: () => { changerEleve(null); location.hash = !Eleves.profils().length ? "#" : ouvert() ? "#ecole" : "#carte"; afficher(); } }, "Ce n'est pas moi") : null);
 /* L'espace prof s'ouvre depuis un ordinateur : le bouton n'apparaît pas sur les tablettes ni les téléphones */
 const surOrdinateur = () => Verrous.connecte || (!Eleves.partagee() && matchMedia("(hover: hover) and (pointer: fine)").matches);
 function accueil(etat) {
@@ -72,11 +72,11 @@ function accueil(etat) {
 /* ---------- Réussites, retenues sur cette tablette seulement ----------
    LearningApps envoie « AppSolved|identifiant|… » à chaque jeu réussi, et le même message
    avec l'identifiant de la collection quand tout est terminé. */
-const memoire = (cle, defaut) => { try { return JSON.parse(localStorage.getItem(cle)) || defaut; } catch { return defaut; } };
-const retenir = (cle, v) => { try { localStorage.setItem(cle, JSON.stringify(v)); } catch { /* stockage refusé */ } };
+const memoire = (cle, defaut) => { try { return JSON.parse((Eleves.invite ? sessionStorage : localStorage).getItem(cle)) || defaut; } catch { return defaut; } };
+const retenir = (cle, v) => { try { (Eleves.invite ? sessionStorage : localStorage).setItem(cle, JSON.stringify(v)); } catch { /* stockage refusé */ } };
 // Chaque carte a ses propres réussites sur la tablette
-const suffixe = () => Eleves.code && "-" + Eleves.code, garderScores = () => retenir("jeux-scores" + suffixe(), scores), garderSerie = () => retenir("jeux-serie" + suffixe(), serie);
-let scores = memoire("jeux-scores" + suffixe(), {});        // depuis toujours : { collection: [jeux réussis] }
+const casier = nom => Eleves.invite ? "jeux-invite-" + nom : "jeux-" + nom + (Eleves.code && "-" + Eleves.code), garderScores = () => retenir(casier("scores"), scores), garderSerie = () => retenir(casier("serie"), serie);
+let scores = memoire(casier("scores"), {});        // depuis toujours : { collection: [jeux réussis] }
 /* Le programme d'aujourd'hui : celui préparé pour cet élève, sinon celui de la classe */
 function liste() {
   const r = Verrous.reglages, auj = aujourdhui(), moi = Eleves.code && Eleves.resultats.p[auj], jour = auj + "-0";
@@ -84,11 +84,11 @@ function liste() {
   const cle = r.listes[jour] ? jour : "tous-0", l = r.listes[cle];
   return { cle, duJour: cle === jour, n: l?.n || 0, o: l?.o, k: l?.k, lignes: Tableau.lignes(l) };
 }
-let serie = memoire("jeux-serie" + suffixe(), { n: -1, faits: {} }); // réussites des tuiles imposées, une case par liste
+let serie = memoire(casier("serie"), { n: -1, faits: {} }); // réussites des tuiles imposées, une case par liste
 function changerEleve(q) {
   Eleves.quitter();
   const p = Eleves.choisir(q);
-  scores = memoire("jeux-scores" + suffixe(), {}); serie = memoire("jeux-serie" + suffixe(), { n: -1, faits: {} });
+  scores = memoire(casier("scores"), {}); serie = memoire(casier("serie"), { n: -1, faits: {} });
   return p;
 }
 function faitsImposes() {
@@ -110,8 +110,10 @@ const objectif = id => id === DICTEE.id || id === REVISION.id ? 1 : Math.min(lis
 const atteint = (o, id) => (o[id] || []).includes(id) || compte(o, id) >= objectif(id);
 
 // Un jeu prévu pour un jour précis s'ouvre ce jour-là, même s'il est verrouillé le reste du temps.
+/* Un invité choisit librement parmi les jeux ouverts : le programme du jour est celui de la classe */
+const vueEleve = () => Eleves.invite ? "libre" : Verrous.reglages.vue;
 function lignesDuJour() {
-  if (Verrous.reglages.vue === "libre") return [];
+  if (vueEleve() === "libre") return [];
   const l = liste();
   return l.lignes.filter(x => !x.j.length || l.duJour || !Verrous.ferme(x.j[0]));
 }
@@ -119,7 +121,7 @@ const ligneFinie = x => { const f = faitsImposes(); return x.j.length ? atteint(
 /* Dans l'ordre : une activité attend que toutes les précédentes soient finies */
 const ligneFermee = (l, n) => (liste().o ?? Verrous.reglages.ordre) && l.slice(0, n).some(x => !ligneFinie(x));
 const estImpose = id => lignesDuJour().some(x => x.j.includes(id));
-const accessible = id => { const l = lignesDuJour(), n = l.findIndex(x => x.j.includes(id)); return n >= 0 ? !ligneFermee(l, n) : !Verrous.ferme(id) && Verrous.reglages.vue !== "impose"; };
+const accessible = id => { const l = lignesDuJour(), n = l.findIndex(x => x.j.includes(id)); return n >= 0 ? !ligneFermee(l, n) : !Verrous.ferme(id) && vueEleve() !== "impose"; };
 const niveauxOuverts = id => lignesDuJour().find(x => x.j.includes(id))?.n || [1, 2, 3];
 /* Le prof voit la classe en direct : chaque activité commencée ou finie, et le jeu ouvert */
 function noterAvancee(ouvert = "", exact = null) {
@@ -162,11 +164,11 @@ function ecranQui() {
   const message = el("p", { class: "erreur", role: "alert" }), bouton = el("button", { class: "btn grand" }, "C'est parti !");
   const prenom = el("input", { maxlength: 24, autocomplete: "off", required: true }), code = el("input", { maxlength: 20, placeholder: "renard-1234", autocomplete: "off", autocapitalize: "none", spellcheck: "false", required: true });
   code.value = codeCarte;
-  const entrer = q => { codeCarte = ""; const p = changerEleve(q); afficher(); p?.then(() => { if (dernier?.startsWith("table") && !document.querySelector(".partie")) dernier = ""; afficher(); }); };
+  const entrer = q => { codeCarte = ""; const p = changerEleve(q); if (location.hash === "#carte") location.hash = "#"; afficher(); p?.then(() => { if (dernier?.startsWith("table") && !document.querySelector(".partie")) dernier = ""; afficher(); }); };
   const l = Eleves.profils();
   return [entete("Qui joue ?", "#"), scene(l.length ? "Touche ton prénom !" : "Prends ta carte !"),
     l.length ? el("div", { class: "prenoms" + (l.length > 6 ? " classe" : "") }, ...l.map(p => el("button", { type: "button", class: "btn doux grand", onclick: () => entrer(p.code) }, p.nom))) : null,
-    Eleves.partagee() ? null : el("form", { class: "carte", onsubmit: async e => {
+    Eleves.partagee() && !codeCarte ? null : el("form", { class: "carte", onsubmit: async e => {
       e.preventDefault(); message.textContent = "";
       const c = Eleves.lireCode(code.value), nom = prenom.value.trim();
       if (!c) { message.textContent = "Un code ressemble à « renard-1234 ». Regarde ta carte."; return; }
@@ -176,7 +178,8 @@ function ecranQui() {
       catch { message.textContent = "Pas d'internet ? Réessaie, ou joue sans carte."; }
       bouton.disabled = false;
     } }, el("label", {}, "Ton prénom", prenom), el("label", {}, "Ton code secret", code), message, bouton),
-    el("button", { type: "button", class: "lien", onclick: () => entrer("sans") }, Eleves.partagee() ? "Je ne trouve pas mon prénom" : "Jouer sans carte")].filter(Boolean);
+    Eleves.partagee() ? el("button", { type: "button", class: "btn invite", onclick: () => entrer("sans") }, picto("👋"), el("span", {}, "Invité", el("small", {}, "Je viens d'une autre classe")))
+      : el("button", { type: "button", class: "lien", onclick: () => entrer("sans") }, "Jouer sans carte")].filter(Boolean);
 }
 /* Après le scan de la liste par le prof */
 const ecranPrete = () => [entete("Tablette prête !", "#"), scene(`${Eleves.profils().length} prénoms sont sur cette tablette.`),
@@ -265,7 +268,8 @@ function afficher() {
   try { chemin = location.hash.slice(1).split("/").filter(Boolean).map(decodeURIComponent); } catch { /* adresse abîmée */ }
   let [page, choix] = chemin, contenu, cle;
   const prof = ["prof", "essai", "suivi"].includes(page);
-  if (!prof && !etat && page !== "prete") page = "";
+  if (page === "carte" && !quiManque()) page = "";
+  if (!prof && !etat && !["prete", "carte"].includes(page)) page = "";
   const c = (page === "jeu" || page === "essai") && (choix === REVISION.id ? REVISION : chapitres.find(x => x.id === choix));
 
   if (page === "essai" && c === REVISION && Verrous.connecte) { cle = "tableEssaiRevision"; contenu = () => ecranRevision(true); }
@@ -278,14 +282,14 @@ function afficher() {
     if (page === "prof") retourProf = volet ? lien("prof", volet) : "#prof";
     cle = "prof" + Verrous.connecte + volet; contenu = () => ecranProf(volet);
   }
-  else if (["ecole", "tous", "jeu"].includes(page) && quiManque()) { cle = "qui"; contenu = ecranQui; }
+  else if (page === "carte" || (["ecole", "tous", "jeu"].includes(page) && quiManque())) { cle = "qui"; contenu = ecranQui; }
   else if (page === "jeu" && c === REVISION && accessible(c.id)) { cle = "tableRevision"; contenu = () => ecranRevision(false); }
   else if (page === "jeu" && c && MAISON[c.id] && accessible(c.id)) { cle = "table" + chemin.slice(1).join("/") + (chemin[3] ? "" : "[" + niveauxOuverts(c.id)); contenu = () => ecranChapitre(c, chemin.slice(2), origine, false); }
   else if (page === "jeu" && c && accessible(c.id)) { cle = "jeu" + c.id; contenu = () => jeu(c, origine); }
   else if (["ecole", "tous", "jeu"].includes(page)) {
-    const r = Verrous.reglages, etatJeux = JSON.stringify([r.vue, r.ordre, r.objectif, r.serie, liste(), Eleves.qui, chapitres.map(x => +accessible(x.id)).join("")]);
-    const direct = r.vue === "libre" || (r.vue === "deux" && !lignesDuJour().length); // pas d'écran « Mes jeux » à montrer
-    if (r.vue !== "impose" && (page === "tous" || direct || (page === "jeu" && origine.startsWith("#tous")))) {
+    const r = Verrous.reglages, vue = vueEleve(), etatJeux = JSON.stringify([vue, r.ordre, r.objectif, r.serie, liste(), Eleves.qui, chapitres.map(x => +accessible(x.id)).join("")]);
+    const direct = vue === "libre" || (vue === "deux" && !lignesDuJour().length); // pas d'écran « Mes jeux » à montrer
+    if (vue !== "impose" && (page === "tous" || direct || (page === "jeu" && origine.startsWith("#tous")))) {
       if (branches.includes(choix)) matiere = choix;
       matiere ??= branches.find(b => chapitres.some(x => x.branche === b && accessible(x.id))) || branches[0];
       origine = lien("tous", matiere);
@@ -335,7 +339,7 @@ async function relireVerrous() {
   afficher();
 }
 
-addEventListener("hashchange", () => { afficher(); });
+addEventListener("hashchange", () => { if (/[#&]c=/.test(location.hash)) return location.reload(); afficher(); }); // une carte peut être scannée quand la page est déjà ouverte
 addEventListener("pageshow", () => { retourDictee(); afficher(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { reglerHorloge(); relireVerrous(); } });
 /* Tablette partagée : après 10 minutes sans rien toucher (30 dans un jeu LearningApps, dont on ne voit pas les gestes), on oublie l'élève */
@@ -347,7 +351,7 @@ for (const t of ["pointerdown", "keydown", "message"]) addEventListener(t, () =>
 setInterval(oublierEleve, 20000);
 setInterval(afficher, 10000);
 setInterval(relireVerrous, 60000);
-// Carte scannée : #c=classe&e=code
+// Carte scannée : #c=classe&e=code → « Qui joue ? » si besoin, puis le menu principal, même quand l'école est fermée
 {
   const c = /[#&]c=([a-z0-9]{6,20})\b/.exec(location.hash)?.[1], e = Eleves.lireCode(/[#&]e=([a-z]+-\d{4})\b/.exec(location.hash)?.[1]);
   const l = c && /[#&]l=([^&]+)/.exec(location.hash)?.[1];
@@ -355,7 +359,7 @@ setInterval(relireVerrous, 60000);
   if (e) { codeCarte = e; changerEleve(Eleves.profils().some(p => p.code === e) ? e : null); }
   const prete = l && Eleves.installer(l);
   if (prete) changerEleve(null);
-  if (c || e) history.replaceState(null, "", location.pathname + location.search + (prete ? "#prete" : "#ecole"));
+  if (c || e) history.replaceState(null, "", location.pathname + location.search + (prete ? "#prete" : "#carte"));
 }
 Eleves.renvoyer();
 retourDictee();
