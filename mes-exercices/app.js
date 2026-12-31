@@ -13,7 +13,7 @@ const branches = [...new Set(chapitres.map(c => c.branche))];
 // La dictée peut aussi servir de tuile imposée.
 const DICTEE = { id: "dictee", branche: "Dictée", titre: "Ma dictée", image: "✏️" };
 const trouver = id => id === DICTEE.id ? DICTEE : id === REVISION.id ? REVISION : chapitres.find(c => c.id === id);
-const GROUPES = [["🔵", "bleu"], ["🟢", "vert"], ["🟠", "orange"]];
+const nomJeu = id => { const c = trouver(id); return !c ? "Jeu retiré de la liste" : chapitres.filter(x => x.titre === c.titre).length > 1 ? `${c.titre} (${c.branche})` : c.titre; };
 
 // Vrai si les exercices de l'école sont ouverts à cet instant, à l'heure belge.
 // Le choix du prof (« ouvert » ou « ferme », avec une date de fin éventuelle) passe avant l'horaire.
@@ -53,16 +53,21 @@ const scene = texte => el("div", { class: "scene" }, dessin(KEZAKO, "bonhomme"),
 
 /* ---------- Écrans de l'élève ---------- */
 const motDuJour = () => { const r = Verrous.reglages; return r.mot && (!r.motFin || aujourdhui() <= r.motFin) ? r.mot : ""; };
+/* En très grand : on voit tout de suite sur quel compte on joue */
+const quiJoue = (titre = "Tu joues avec le compte de", retour = null) => el(retour ? "header" : "div", { class: "quiJoue" },
+  retour ? el("button", { class: "rond", type: "button", "aria-label": "Retour", onclick: () => { location.hash = retour; } }, "←") : null,
+  el(retour ? "h1" : "p", { tabindex: retour ? "-1" : null }, ...(Eleves.nom ? [el("small", {}, titre), Eleves.nom] : [titre])),
+  Eleves.nom || Eleves.qui === "sans" && Eleves.classe() ? el("button", { type: "button", class: "btn pasMoi", onclick: () => { changerEleve(null); location.hash = Eleves.profils().length ? "#ecole" : "#"; afficher(); } }, "Ce n'est pas moi") : null);
+/* L'espace prof s'ouvre depuis un ordinateur : le bouton n'apparaît pas sur les tablettes ni les téléphones */
+const surOrdinateur = () => Verrous.connecte || (!Eleves.partagee() && matchMedia("(hover: hover) and (pointer: fine)").matches);
 function accueil(etat) {
-  choisirGroupe(null); // l'élève suivant choisira le sien
   const mot = motDuJour(), nom = Eleves.nom;
   const ecole = etat ? el("a", { class: "tuile grande c-bleu", href: "#ecole" }, picto("🏫"), el("b", {}, "Exercices de l'école"))
     : el("div", { class: "tuile grande ferme" }, picto("🔒"), el("b", {}, "Exercices de l'école"), el("small", {}, "À faire en classe"));
   const heros = el("div", { class: "heros" }, dessin(DECOR, "fond"), dessin(KEZAKO, "bonhomme danse"), el("div", { class: "bulle" + (mot.length > 70 ? " longue" : "") }, mot || "Que veux-tu faire ?", mot ? ecouter(mot) : null));
-  return [heros, el("h1", { class: "centre", tabindex: "-1" }, "Les exercices de Prof Kézako"),
+  return [nom ? quiJoue() : null, heros, el("h1", { class: "centre", tabindex: "-1" }, "Les exercices de Prof Kézako"),
     el("div", { class: "deux" }, ecole, el("a", { class: "tuile grande c-orange", href: LIEN_DICTEES }, picto("✏️"), el("b", {}, "Je prépare ma dictée"))),
-    nom ? el("p", { class: "quiJoue" }, "👤 " + nom, el("button", { type: "button", class: "btn doux mini", onclick: () => { changerEleve(null); afficher(); } }, "Ce n'est pas moi")) : null,
-    el("a", { class: "lien", href: "#prof" }, "Espace prof")].filter(Boolean);
+    surOrdinateur() ? el("a", { class: "lien", href: "#prof" }, "Espace prof") : null].filter(Boolean);
 }
 /* ---------- Réussites, retenues sur cette tablette seulement ----------
    LearningApps envoie « AppSolved|identifiant|… » à chaque jeu réussi, et le même message
@@ -72,14 +77,12 @@ const retenir = (cle, v) => { try { localStorage.setItem(cle, JSON.stringify(v))
 // Chaque carte a ses propres réussites sur la tablette
 const suffixe = () => Eleves.code && "-" + Eleves.code, garderScores = () => retenir("jeux-scores" + suffixe(), scores), garderSerie = () => retenir("jeux-serie" + suffixe(), serie);
 let scores = memoire("jeux-scores" + suffixe(), {});        // depuis toujours : { collection: [jeux réussis] }
-/* Groupe choisi, oublié au retour à l'accueil (il survit au passage par les dictées) */
-let groupe = null;
-try { groupe = { 0: 0, 1: 1, 2: 2 }[sessionStorage.getItem("jeux-groupe")] ?? null; } catch { /* stockage refusé */ }
-function choisirGroupe(g) { groupe = g; try { g === null ? sessionStorage.removeItem("jeux-groupe") : sessionStorage.setItem("jeux-groupe", g); } catch { /* idem */ } }
-/* Les tuiles d'aujourd'hui pour ce groupe ; à défaut, celles de « tous les jours » */
+/* Le programme d'aujourd'hui : celui préparé pour cet élève, sinon celui de la classe */
 function liste() {
-  const r = Verrous.reglages, g = r.groupes > 1 ? groupe ?? 0 : 0, jour = `${aujourdhui()}-${g}`, cle = r.listes[jour] ? jour : "tous-" + g;
-  return { cle, duJour: cle === jour, ids: [], n: 0, ...r.listes[cle] };
+  const r = Verrous.reglages, auj = aujourdhui(), moi = Eleves.code && Eleves.resultats.p[auj], jour = auj + "-0";
+  if (moi?.lignes) return { cle: auj + "-moi", duJour: true, n: moi.g, o: moi.o, k: moi.k, lignes: Tableau.lignes(moi) };
+  const cle = r.listes[jour] ? jour : "tous-0", l = r.listes[cle];
+  return { cle, duJour: cle === jour, n: l?.n || 0, o: l?.o, k: l?.k, lignes: Tableau.lignes(l) };
 }
 let serie = memoire("jeux-serie" + suffixe(), { n: -1, faits: {} }); // réussites des tuiles imposées, une case par liste
 function changerEleve(q) {
@@ -94,40 +97,38 @@ function faitsImposes() {
   if (!serie.faits[cle]) {
     // Une nouvelle liste repart de zéro ; on oublie les autres jours et les versions remplacées.
     for (const k of Object.keys(serie.faits)) if (!(k.startsWith("tous-") || k.startsWith(jour)) || k.split("@")[0] === l.cle) delete serie.faits[k];
-    serie.faits[cle] = {};
+    // L'élève passe du programme de la classe au sien pendant la journée : il garde ce qu'il a déjà fait.
+    const autre = l.duJour && Object.keys(serie.faits).find(k => k.startsWith(jour));
+    serie.faits[cle] = autre ? structuredClone(serie.faits[autre]) : {};
   }
   return serie.faits[cle];
 }
 function recommencer() { const f = faitsImposes(); for (const k of Object.keys(f)) delete f[k]; garderSerie(); dernier = ""; afficher(); }
 const ajouter = (o, id, jeu) => { const l = Array.isArray(o[id]) ? o[id] : []; if (!l.includes(jeu)) o[id] = [...l, jeu]; };
 const compte = (o, id) => (o[id] || []).filter(x => x !== id).length;
-const objectif = id => id === DICTEE.id || id === REVISION.id ? 1 : Math.min(Verrous.reglages.objectif, MAISON[id] ? 5 : PETITS[id] || 5);
+const objectif = id => id === DICTEE.id || id === REVISION.id ? 1 : Math.min(liste().k || Verrous.reglages.objectif, MAISON[id] ? niveauxOuverts(id).reduce((s, n) => s + MAISON[id].jeux[n].length, 0) : PETITS[id] || 5);
 const atteint = (o, id) => (o[id] || []).includes(id) || compte(o, id) >= objectif(id);
 
 // Un jeu prévu pour un jour précis s'ouvre ce jour-là, même s'il est verrouillé le reste du temps.
-function imposes() {
+function lignesDuJour() {
   if (Verrous.reglages.vue === "libre") return [];
   const l = liste();
-  return l.ids.map(trouver).filter(c => c && (l.duJour || !Verrous.ferme(c.id)));
+  return l.lignes.filter(x => !x.j.length || l.duJour || !Verrous.ferme(x.j[0]));
 }
-/* Le tableau écrit par le prof ; « la suite » s'ouvre quand toutes les autres lignes sont finies */
-const tableau = () => Verrous.reglages.vue !== "libre" && liste().lignes || null;
-const jeuxLigne = x => x.j.filter(estImpose);
-const ligneFinie = x => { const f = faitsImposes(), j = jeuxLigne(x); return j.length ? j.every(id => atteint(f, id)) : !!f["p:" + x.t]; };
-const debutFini = () => tableau().filter(x => !x.s).every(ligneFinie);
-const suiteFermee = id => { const t = tableau(); return !!t && !t.some(x => !x.s && x.j.includes(id)) && !debutFini(); };
-/* Le prof voit la classe en direct : chaque ligne commencée ou finie, et le jeu ouvert */
+const ligneFinie = x => { const f = faitsImposes(); return x.j.length ? atteint(f, x.j[0]) : !!f["p:" + x.t]; };
+/* Dans l'ordre : une activité attend que toutes les précédentes soient finies */
+const ligneFermee = (l, n) => (liste().o ?? Verrous.reglages.ordre) && l.slice(0, n).some(x => !ligneFinie(x));
+const estImpose = id => lignesDuJour().some(x => x.j.includes(id));
+const accessible = id => { const l = lignesDuJour(), n = l.findIndex(x => x.j.includes(id)); return n >= 0 ? !ligneFermee(l, n) : !Verrous.ferme(id) && Verrous.reglages.vue !== "impose"; };
+const niveauxOuverts = id => lignesDuJour().find(x => x.j.includes(id))?.n || [1, 2, 3];
+/* Le prof voit la classe en direct : chaque activité commencée ou finie, et le jeu ouvert */
 function noterAvancee(ouvert = "", exact = null) {
-  const t = tableau(), choisi = !(Verrous.reglages.groupes > 1) || groupe !== null;
   if (!Eleves.code) return;
-  if (!t || !choisi) return Eleves.quitter();
+  const t = lignesDuJour();
+  if (!t.length) return Eleves.quitter();
   const f = faitsImposes(), i = t.some(x => x.j.includes(ouvert)) ? ouvert : "";
-  Eleves.avancee(aujourdhui(), Verrous.reglages.groupes > 1 ? groupe : 0, Object.fromEntries(t.map(x => [Tableau.empreinte(x.t), ligneFinie(x) ? 2 : x.j.some(id => id === i || compte(f, id)) ? 1 : 0])), i, exact && Tableau.empreinte(exact));
+  Eleves.avancee(aujourdhui(), 0, Object.fromEntries(t.map(x => [Tableau.empreinte(x.t), ligneFinie(x) ? 2 : x.j.some(id => id === i || compte(f, id)) ? 1 : 0])), i, exact && Tableau.empreinte(exact));
 }
-/* Dans l'ordre : un jeu imposé attend que tous les précédents soient réussis */
-const attend = id => { if (suiteFermee(id)) return true; if (!Verrous.reglages.ordre) return false; const l = imposes(), n = l.findIndex(c => c.id === id); return n > 0 && l.slice(0, n).some(c => !atteint(faitsImposes(), c.id)); };
-const estImpose = id => imposes().some(c => c.id === id);
-const accessible = id => estImpose(id) ? !attend(id) : !Verrous.ferme(id) && Verrous.reglages.vue !== "impose";
 /* Le site des dictées écrit « fait » quand une activité est terminée */
 function retourDictee() {
   let etat = null;
@@ -161,7 +162,7 @@ function ecranQui() {
   const message = el("p", { class: "erreur", role: "alert" }), bouton = el("button", { class: "btn grand" }, "C'est parti !");
   const prenom = el("input", { maxlength: 24, autocomplete: "off", required: true }), code = el("input", { maxlength: 20, placeholder: "renard-1234", autocomplete: "off", autocapitalize: "none", spellcheck: "false", required: true });
   code.value = codeCarte;
-  const entrer = q => { codeCarte = ""; const p = changerEleve(q); afficher(); p?.then(() => { if (dernier?.startsWith("table") && !document.querySelector(".partie")) { dernier = ""; afficher(); } }); };
+  const entrer = q => { codeCarte = ""; const p = changerEleve(q); afficher(); p?.then(() => { if (dernier?.startsWith("table") && !document.querySelector(".partie")) dernier = ""; afficher(); }); };
   const l = Eleves.profils();
   return [entete("Qui joue ?", "#"), scene(l.length ? "Touche ton prénom !" : "Prends ta carte !"),
     l.length ? el("div", { class: "prenoms" + (l.length > 6 ? " classe" : "") }, ...l.map(p => el("button", { type: "button", class: "btn doux grand", onclick: () => entrer(p.code) }, p.nom))) : null,
@@ -181,49 +182,26 @@ function ecranQui() {
 const ecranPrete = () => [entete("Tablette prête !", "#"), scene(`${Eleves.profils().length} prénoms sont sur cette tablette.`),
   el("section", { class: "carte" }, el("p", {}, Eleves.profils().map(p => p.nom).join("  ·  "))), el("div", { class: "pied" }, el("a", { class: "btn grand", href: "#" }, "C'est bon"))];
 
-/* ---------- Le choix du groupe, sans prénom ---------- */
-const ecranGroupes = () => [entete("Mon groupe", "#"), scene("Touche la couleur de ton groupe !"),
-  el("div", { class: "groupes" }, ...GROUPES.slice(0, Verrous.reglages.groupes).map(([, nom], g) =>
-    el("button", { type: "button", class: "groupe " + nom, onclick: () => { choisirGroupe(g); afficher(); } }, el("i", { "aria-hidden": "true" }), el("b", {}, "Groupe " + nom))))];
-
-/* ---------- Les jeux imposés : 1 à 4 grandes tuiles ---------- */
-function ecranTableau(lignes) {
-  const r = Verrous.reglages, f = faitsImposes(), pret = debutFini(), fini = lignes.every(ligneFinie), ici = lignes.find(x => !ligneFinie(x));
-  const cocher = x => { const k = "p:" + x.t, y = document.querySelector(".tableau")?.scrollTop || 0, z = scrollY; f[k] ? delete f[k] : f[k] = [k]; garderSerie(); noterAvancee("", x.t); document.getElementById("app").replaceChildren(...ecranImpose()); document.querySelector(".tableau").scrollTop = y; scrollTo(0, z); };
+/* ---------- Mon travail : les activités du jour ---------- */
+function ecranTravail() {
+  const l = lignesDuJour(), r = Verrous.reglages, f = faitsImposes(), fini = l.length && l.every(ligneFinie), ordre = liste().o ?? r.ordre, ici = l.find(x => !ligneFinie(x));
+  const cocher = x => { const k = "p:" + x.t, y = document.querySelector(".tableau")?.scrollTop || 0, z = scrollY; f[k] ? delete f[k] : f[k] = [k]; garderSerie(); noterAvancee("", x.t); document.getElementById("app").replaceChildren(...ecranTravail()); document.querySelector(".tableau").scrollTop = y; scrollTo(0, z); };
   const ligne = (x, n) => {
-    const ok = ligneFinie(x), jeux = jeuxLigne(x).map(trouver), ferme = x.s && !pret;
-    return el("li", { class: (ok ? "fini " : "") + (ferme ? "ferme " : "") + (x === ici && !ferme ? "ici" : "") }, el("span", { class: "rangLigne" }, ok ? "✓" : String(n + 1)),
-      el("span", { class: "texteLigne" }, el("span", {}, x.t), ecouter(x.t)),
-      el("span", { class: "actions" }, ...(jeux.length ? jeux.map(c => {
-        const but = objectif(c.id), nb = Math.min(compte(f, c.id), but), bon = atteint(f, c.id), attente = attend(c.id);
-        const dedans = [el("b", {}, `${attente ? "🔒" : "🎮"} ${c.titre}`), el("span", { class: "points", role: "img", "aria-label": bon ? "Réussi" : nb + " sur " + but }, ...Array.from({ length: but }, (_, k) => el("i", { class: bon || k < nb ? "plein" : "" })))];
-        return attente ? el("span", { class: "versJeu attente" }, ...dedans) : el("a", { class: "versJeu" + (bon ? " bon" : ""), ...(c === DICTEE ? { href: LIEN_DICTEES, onclick: versDictee } : { href: lien("jeu", c.id), onclick: grandEcran }) }, ...dedans);
-      }) : ferme ? [] : [el("button", { type: "button", class: "cocher", "aria-pressed": String(ok), onclick: () => cocher(x) }, ok ? "✓ Fini !" : "📓 J'ai fini")])));
+    const ok = ligneFinie(x), c = trouver(x.j[0]), ferme = !ok && ligneFermee(l, n);
+    let action;
+    if (!c) action = ferme ? el("span", { class: "versJeu attente" }, "🔒 Pas encore") : el("button", { type: "button", class: "cocher", "aria-pressed": String(ok), onclick: () => cocher(x) }, ok ? "✓ Fini !" : "J'ai fini");
+    else {
+      const but = objectif(c.id), nb = Math.min(compte(f, c.id), but);
+      const dedans = [el("b", {}, ferme ? "🔒 Pas encore" : ok ? "✓ Réussi !" : c === DICTEE ? "Je m'entraîne !" : "Je joue !"), el("span", { class: "points", role: "img", "aria-label": ok ? "Réussi" : nb + " sur " + but }, ...Array.from({ length: but }, (_, k) => el("i", { class: ok || k < nb ? "plein" : "" })))];
+      action = ferme ? el("span", { class: "versJeu attente" }, ...dedans) : el("a", { class: "versJeu" + (ok ? " bon" : ""), ...(c === DICTEE ? { href: LIEN_DICTEES, onclick: versDictee } : { href: lien("jeu", c.id), onclick: MAISON[c.id] || c === REVISION ? null : grandEcran }) }, ...dedans);
+    }
+    return el("li", { class: (c ? couleur(c.branche) + " " : "") + (ok ? "fini " : "") + (ferme ? "ferme " : "") + (ordre && x === ici ? "ici" : "") }, el("span", { class: "rangLigne" }, ok ? "✓" : ordre ? String(n + 1) : "•"),
+      el("span", { class: "texteLigne" }, picto(c ? PICTOS[c.branche] || c.image : "📓"), el("span", {}, x.t, x.n ? el("small", {}, x.n.length > 1 ? `Niveaux ${x.n.join(" et ")}` : `Niveau ${x.n[0]}`) : null), ecouter(x.t)), el("span", { class: "actions" }, action));
   };
-  const nb = lignes.filter(x => !x.s).length, s = scene(fini ? "Bravo, tu as tout fini !" : pret && nb < lignes.length ? "Super ! Tu peux faire la suite." : "Voici ton travail !");
+  const s = scene(!l.length ? "Pas de travail pour l'instant. Reviens plus tard !" : fini ? "Bravo, tu as tout fini !" : ordre ? "Fais ton travail dans l'ordre : 1, 2, 3…" : "Choisis par quoi commencer !");
   if (fini) s.firstChild.classList.add("danse");
-  return [entete((r.groupes > 1 ? `Mon travail ${GROUPES[groupe ?? 0][0]} ` : "Mon travail ") + Eleves.nom, "#"), s,
-    el("div", { class: "tableau" }, el("ol", {}, ...lignes.slice(0, nb).map(ligne)), nb < lignes.length ? el("h2", {}, pret ? "La suite" : "🔒 La suite") : null, nb < lignes.length ? el("ol", {}, ...lignes.slice(nb).map((x, i) => ligne(x, nb + i))) : null),
+  return [quiJoue("Mon travail", "#"), s, el("div", { class: "tableau" }, el("ol", {}, ...l.map(ligne))),
     el("div", { class: "pied" }, r.vue === "deux" ? el("a", { class: "btn doux", href: "#tous" }, "Voir tous les jeux") : null, fini ? el("button", { type: "button", class: "btn doux", onclick: recommencer }, "↺ Recommencer") : null)];
-}
-function ecranImpose() {
-  if (tableau()) return ecranTableau(tableau());
-  const l = imposes(), r = Verrous.reglages, f = faitsImposes(), fini = l.length && l.every(c => atteint(f, c.id));
-  const suivant = l.find(c => !atteint(f, c.id));
-  const tuiles = l.map((c, n) => {
-    const ok = atteint(f, c.id), ferme = attend(c.id), but = objectif(c.id), nb = Math.min(compte(f, c.id), but);
-    const dedans = [r.ordre ? el("span", { class: "numero" }, String(n + 1)) : null, vignette(c), el("b", {}, c.titre),
-      el("span", { class: "points", role: "img", "aria-label": ok ? "Réussi" : nb + " sur " + but }, ...Array.from({ length: but }, (_, x) => el("i", { class: ok || x < nb ? "plein" : "" }))),
-      el("span", { class: "jouer" }, ferme ? "🔒 Pas encore" : ok ? "✓ Réussi !" : c === DICTEE ? "Je m'entraîne !" : "Je joue !")];
-    const classe = "impose " + couleur(c.branche) + (ferme ? " attend" : "") + (ok ? " reussi" : "") + (r.ordre && c === suivant ? " ici" : "");
-    return el("div", { class: classe }, ferme ? el("div", { class: "dedans" }, ...dedans) : el("a", { class: "dedans", ...(c === DICTEE ? { href: LIEN_DICTEES, onclick: versDictee } : { href: lien("jeu", c.id), onclick: grandEcran }) }, ...dedans), ecouter(c.titre));
-  });
-  const texte = !l.length ? "Pas de jeu pour l'instant. Reviens plus tard !" : fini ? "Bravo, tu as tout réussi !" : r.ordre ? "Joue dans l'ordre : 1, 2, 3…" : l.length > 1 ? "Choisis par quoi commencer !" : "Voici ton jeu !";
-  const s = scene(texte);
-  if (fini) s.firstChild.classList.add("danse");
-  return [entete(r.groupes > 1 ? `Mes jeux ${GROUPES[groupe ?? 0][0]} ${Eleves.nom}` : `Mes jeux ${Eleves.nom}`, "#"), s, el("div", { class: "tuiles n" + l.length }, ...tuiles),
-    el("div", { class: "pied" }, r.vue === "deux" ? el("a", { class: "btn grand", href: "#tous" }, "Voir tous les jeux") : null,
-      fini ? el("button", { type: "button", class: "btn doux", onclick: recommencer }, "↺ Recommencer") : null)];
 }
 
 /* ---------- Tous les jeux : les matières d'un côté, leurs jeux de l'autre ---------- */
@@ -301,20 +279,18 @@ function afficher() {
     cle = "prof" + Verrous.connecte + volet; contenu = () => ecranProf(volet);
   }
   else if (["ecole", "tous", "jeu"].includes(page) && quiManque()) { cle = "qui"; contenu = ecranQui; }
-  else if (["ecole", "tous", "jeu"].includes(page) && Verrous.reglages.groupes > 1 && Verrous.reglages.vue !== "libre" && !(groupe < Verrous.reglages.groupes && groupe !== null)) {
-    cle = "groupes" + Verrous.reglages.groupes; contenu = ecranGroupes;
-  } else if (page === "jeu" && c === REVISION && accessible(c.id)) { cle = "tableRevision"; contenu = () => ecranRevision(false); }
-  else if (page === "jeu" && c && MAISON[c.id] && accessible(c.id)) { cle = "table" + chemin.slice(1).join("/"); contenu = () => ecranChapitre(c, chemin.slice(2), origine, false); }
+  else if (page === "jeu" && c === REVISION && accessible(c.id)) { cle = "tableRevision"; contenu = () => ecranRevision(false); }
+  else if (page === "jeu" && c && MAISON[c.id] && accessible(c.id)) { cle = "table" + chemin.slice(1).join("/") + (chemin[3] ? "" : "[" + niveauxOuverts(c.id)); contenu = () => ecranChapitre(c, chemin.slice(2), origine, false); }
   else if (page === "jeu" && c && accessible(c.id)) { cle = "jeu" + c.id; contenu = () => jeu(c, origine); }
   else if (["ecole", "tous", "jeu"].includes(page)) {
-    const r = Verrous.reglages, etatJeux = JSON.stringify([r.vue, r.ordre, r.objectif, r.serie, r.groupes, groupe, liste(), Eleves.qui, chapitres.map(x => +accessible(x.id)).join("")]);
-    const direct = r.vue === "libre" || (r.vue === "deux" && !imposes().length && !tableau()); // pas d'écran « Mes jeux » à montrer
+    const r = Verrous.reglages, etatJeux = JSON.stringify([r.vue, r.ordre, r.objectif, r.serie, liste(), Eleves.qui, chapitres.map(x => +accessible(x.id)).join("")]);
+    const direct = r.vue === "libre" || (r.vue === "deux" && !lignesDuJour().length); // pas d'écran « Mes jeux » à montrer
     if (r.vue !== "impose" && (page === "tous" || direct || (page === "jeu" && origine.startsWith("#tous")))) {
       if (branches.includes(choix)) matiere = choix;
       matiere ??= branches.find(b => chapitres.some(x => x.branche === b && accessible(x.id))) || branches[0];
       origine = lien("tous", matiere);
       cle = "tous" + matiere + etatJeux; contenu = () => ecranTous(direct ? "#" : "#ecole");
-    } else { origine = "#ecole"; cle = "ecole" + etatJeux; contenu = ecranImpose; }
+    } else { origine = "#ecole"; cle = "ecole" + etatJeux; contenu = ecranTravail; }
   } else { cle = "accueil" + etat + motDuJour() + Eleves.qui; contenu = () => accueil(etat); }
 
   if (cle === dernier) return;
@@ -325,7 +301,8 @@ function afficher() {
   dernier = cle;
   const enJeu = /^(jeu|essai)/.test(cle);
   document.body.classList.toggle("en-jeu", enJeu);
-  document.body.classList.toggle("en-salle", /^(tous|ecole|groupes|table|qui)/.test(cle));
+  document.body.classList.toggle("en-journee", cle === "proftrue");
+  document.body.classList.toggle("en-salle", /^(tous|ecole|table|qui)/.test(cle));
   majVoix();
   if (!enJeu) { enCours = null; if (!cle.startsWith("table")) quitterGrandEcran(); }
   document.getElementById("app").replaceChildren(...contenu());
@@ -347,9 +324,14 @@ async function reglerHorloge() {
   afficher();
 }
 // L'élève relit les verrous ; l'espace prof gère sa propre lecture.
+let persoVu = ""; // la fiche n'est relue que si le prof a changé le programme de quelques élèves
 async function relireVerrous() {
   if (document.hidden || /^#(prof|suivi)/.test(location.hash)) return;
-  try { await Verrous.charger(); } catch { /* hors ligne : derniers verrous connus */ }
+  try {
+    await Verrous.charger();
+    const vu = Eleves.code + "@" + Verrous.reglages.perso;
+    if (Eleves.code && vu !== persoVu) { await Eleves.relire(); persoVu = vu; }
+  } catch { /* hors ligne : derniers réglages connus */ }
   afficher();
 }
 

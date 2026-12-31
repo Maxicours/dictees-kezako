@@ -1,4 +1,14 @@
 "use strict";
+/* Un programme (de la classe ou d'un élève) : une ligne par activité { t: texte, j: [jeux], n: [niveaux ouverts, si pas tous] } */
+function lignesPropres(l) {
+  const texte = x => typeof x === "string";
+  return (Array.isArray(l) ? l : []).filter(x => x && texte(x.t) && x.t.trim() && Array.isArray(x.j)).slice(0, 24).map(x => {
+    const n = [1, 2, 3].filter(k => Array.isArray(x.n) && x.n.includes(k));
+    return { t: x.t.trim().slice(0, 120), j: x.j.filter(texte).slice(0, 12), ...(n.length && n.length < 3 && { n }) };
+  });
+}
+/* o = dans l'ordre, k = nombre de jeux à réussir par chapitre */
+const reglesPropres = l => ({ ...(typeof l.o === "boolean" && { o: l.o }), ...(Number.isInteger(l.k) && l.k >= 1 && l.k <= 5 && { k: l.k }) });
 /* Seul fichier qui parle à la base en ligne : verrous, cadenas de l'école et connexion du prof. */
 const Verrous = (() => {
   // Commence par « zzzzzzzz » exprès : le site des dictées prend la PREMIÈRE classe du prof par ordre
@@ -9,18 +19,16 @@ const Verrous = (() => {
   // Les données en ligne ne sont jamais crues sur parole : on ne garde que ce qui a la bonne forme.
   const HEURE = /^([01]\d|2[0-3]):[0-5]\d$/;
   function propre(d) {
-    const r = { verrous: Array.isArray(d?.verrous) ? d.verrous.filter(x => typeof x === "string") : [], mode: "auto", fin: "", horaires: null, ouvertures: {}, listes: {}, groupes: 1, mot: "", motFin: "", vue: "deux", ordre: false, objectif: 3, serie: 0 };
-    // Tuiles imposées : « tous-0 » = tous les jours, premier groupe ; « 2027-01-12-1 » = ce jour-là, deuxième groupe.
+    const r = { verrous: Array.isArray(d?.verrous) ? d.verrous.filter(x => typeof x === "string") : [], mode: "auto", fin: "", horaires: null, ouvertures: {}, listes: {}, perso: 0, mot: "", motFin: "", vue: "deux", ordre: false, objectif: 3, serie: 0 };
+    // Le programme de la classe : « 2027-01-12-0 » = ce jour-là ; « tous-0 » = ancien programme de chaque jour.
     const vieux = new Date(Date.now() - 14 * 864e5).toISOString().slice(0, 10); // les jours passés s'effacent après deux semaines
     const listes = d?.listes && typeof d.listes === "object" ? d.listes : { "tous-0": { ids: d?.impose, n: d?.serie } }; // ancien format
     for (const [k, l] of Object.entries(listes)) {
-      if (!/^(tous|\d{4}-\d\d-\d\d)-[0-2]$/.test(k) || (k[0] !== "t" && k.slice(0, 10) < vieux) || !Array.isArray(l?.ids)) continue;
-      // « lignes » = le tableau écrit par le prof (voir tableau.js) ; ses jeux forment alors la liste.
-      const texte = x => typeof x === "string", lignes = Array.isArray(l.lignes) ? l.lignes.filter(x => x && texte(x.t) && x.t.trim() && Array.isArray(x.j)).slice(0, 24).map(x => ({ t: x.t.trim().slice(0, 120), j: x.j.filter(texte).slice(0, 12), ...(x.s && { s: 1 }) })) : [];
-      const ids = [...new Set(lignes.length ? lignes.flatMap(x => x.j) : l.ids.filter(texte))].slice(0, lignes.length ? 12 : 4);
-      if (ids.length || lignes.length) r.listes[k] = { ids, n: Number.isFinite(l.n) ? l.n : 0, ...(lignes.length && { lignes }) };
+      if (!/^(tous|\d{4}-\d\d-\d\d)-0$/.test(k) || (k[0] !== "t" && k.slice(0, 10) < vieux) || !Array.isArray(l?.ids)) continue;
+      const lignes = lignesPropres(l.lignes), ids = [...new Set(lignes.length ? lignes.flatMap(x => x.j) : l.ids.filter(x => typeof x === "string"))].slice(0, 24);
+      if (ids.length || lignes.length) r.listes[k] = { ids, n: Number.isFinite(l.n) ? l.n : 0, ...reglesPropres(l), ...(lignes.length && { lignes }) };
     }
-    if ([2, 3].includes(d?.groupes)) r.groupes = d.groupes;
+    if (Number.isFinite(d?.perso)) r.perso = d.perso; // dernière fois qu'un programme d'élève a changé
     if (typeof d?.mot === "string") r.mot = d.mot.trim().slice(0, 160);
     if (r.mot && /^\d{4}-\d\d-\d\d$/.test(d.motFin)) r.motFin = d.motFin;
     if (["impose", "libre"].includes(d?.vue)) r.vue = d.vue;

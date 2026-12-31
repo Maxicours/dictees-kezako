@@ -71,12 +71,16 @@ const Ligne = {
   async lireEleve(id) { const d = this.lit(await this.appel(`/classes/${this.classe}/eleves/${id}`)); return d ? normaliser(JSON.parse(d.data)) : null; },
   /* Fusionne avec la version en ligne puis l'enregistre. Faux si le code n'existe plus. */
   async pousser(p) {
-    const distant = await this.lireEleve(p.code);
-    if (!distant) return false;
-    fusionner(p, distant);
-    const { nom, id, code, attente, ...anonyme } = p; // le prénom reste sur l'appareil
-    await this.appel(`/classes/${this.classe}/eleves/${code}`, { method: 'PATCH', requete: '&currentDocument.exists=true', body: this.champs({ data: JSON.stringify(anonyme), maj: p.maj }) });
-    return true;
+    for (let essai = 0; ; essai++) {
+      const doc = await this.appel(`/classes/${this.classe}/eleves/${p.code}`), d = this.lit(doc);
+      if (!d) return false;
+      fusionner(p, normaliser(JSON.parse(d.data)));
+      const { nom, id, code, attente, ...anonyme } = p; // le prénom reste sur l'appareil
+      try {
+        await this.appel(`/classes/${this.classe}/eleves/${code}`, { method: 'PATCH', requete: doc.updateTime ? '&currentDocument.updateTime=' + encodeURIComponent(doc.updateTime) : '&currentDocument.exists=true', body: this.champs({ data: JSON.stringify(anonyme), maj: p.maj }) });
+        return true;
+      } catch (e) { if (essai >= 4 || ![400, 409, 412].includes(e.status)) throw e; await new Promise(f => setTimeout(f, 200 + Math.random() * 600)); }
+    }
   },
   async envoyer(p) {
     if (!this.active || !this.classe || !p.code) return;

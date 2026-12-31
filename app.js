@@ -27,9 +27,9 @@ function connexion() {
     ${enLigne ? `<label>Ton code secret (sur ta carte)<input id="secret" maxlength="20" placeholder="renard-1234" value="${esc(codeCarte)}" autocomplete="off" autocapitalize="none" spellcheck="false"></label>` : ''}
     <button class="btn grand">C’est parti !</button></form>
     <p class="aide">${enLigne ? 'Ton prénom reste sur cet appareil. Pas de carte ? Laisse le code vide.' : 'Ton prénom reste sur cet appareil.'}</p>
-    <button class="lien" data-prof>Espace prof</button></div>`, 'entree');
+    ${surOrdinateur() ? '<button class="lien" data-prof>Espace prof</button>' : ''}</div>`, 'entree');
   $$('[data-id]').forEach(b => b.onclick = () => entrer(l.find(p => p.id === b.dataset.id)));
-  $('[data-prof]').onclick = () => ouvrirProf();
+  if ($('[data-prof]')) $('[data-prof]').onclick = () => ouvrirProf();
   $('form').onsubmit = async e => {
     e.preventDefault(); const brut = $('#prenom').value.trim().replace(/\s+/g, ' '), id = slug(brut), nom = brut && brut[0].toUpperCase() + brut.slice(1);
     if (!id) return $('#prenom').focus();
@@ -87,9 +87,9 @@ function reglagesSon() {
   const f = fenetre(`<h2>Réglages</h2>
     <label class="ligne"><input type="checkbox" id="br" ${lire('bruitages', true) ? 'checked' : ''}> Bruitages du jeu</label>
     ${Voix.liste.length ? `<label class="ligne">Voix qui lit les mots<select id="vx">${Voix.liste.map(v => `<option ${v === Voix.choisie ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label>` : '<p>Aucune voix française trouvée sur cet appareil. Un adulte peut en ajouter une dans les réglages de synthèse vocale.</p>'}
-    <button class="btn" data-t>${I.son} Essayer la voix</button>${P ? '<button class="btn doux" data-visite>Revoir la visite guidée</button>' : ''}<button class="lien" data-prof>Espace prof</button>`);
+    <button class="btn" data-t>${I.son} Essayer la voix</button>${P ? '<button class="btn doux" data-visite>Revoir la visite guidée</button>' : ''}${surOrdinateur() ? '<button class="lien" data-prof>Espace prof</button>' : ''}`);
   if (P) $('[data-visite]', f).onclick = () => { f.fermer(); Visite.lancer(); };
-  $('[data-prof]', f).onclick = () => { f.fermer(); ouvrirProf(); };
+  if ($('[data-prof]', f)) $('[data-prof]', f).onclick = () => { f.fermer(); ouvrirProf(); };
   $('#br', f).onchange = e => ecrire('bruitages', e.target.checked);
   if ($('#vx', f)) $('#vx', f).onchange = e => { ecrire('voix', e.target.value); Voix.dire('Voici la voix qui lit les mots.'); };
   $('[data-t]', f).onclick = () => Voix.dire('Voici la voix qui lit les mots.');
@@ -152,10 +152,13 @@ if (localStorage.getItem('jeux-partagee')) {
 }
 
 /* ---------- Démarrage ---------- */
+addEventListener('hashchange', () => { if (/[#&]c=/.test(location.hash)) location.reload(); }); // QR code scanné alors que la page est déjà ouverte
 (async () => {
   const c = /[#&]c=([a-z0-9]{6,20})\b/.exec(location.hash)?.[1]; if (c) ecrire('code-classe', c);
   codeCarte = lireCode(/[#&]e=([a-z]+-\d{4})\b/.exec(location.hash)?.[1]);
   Voix.charger();
+  const aide = +(/[#&]aide=([1-4])\b/.exec(location.hash)?.[1] || 0); // QR code d'aide scanné par le prof
+  if (aide) { history.replaceState(null, '', location.pathname + location.search); oublier('classe'); await Reglages.charger(); return departAide(aide); }
   const enCours = lire('classe'), dernier = lire('dernier');
   if (enCours?.aide && enCours.n) { P = Profils.tous().find(p => p.id === dernier) || null; Aide.o = enCours; Aide.montrer(false); return Reglages.charger(); }
   P = Profils.tous().find(p => codeCarte ? p.code === codeCarte : p.id === dernier) || null;

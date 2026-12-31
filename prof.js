@@ -4,23 +4,25 @@ function demanderCode(texte, ok) {
   $('form', f).onsubmit = e => { e.preventDefault(); if ($('#code', f).value.trim() === Reglages.code) { f.fermer(); ok(); } else { $('#code', f).value = ''; $('#code', f).focus(); Son.jouer('non'); info('Ce n’est pas le bon code.'); } };
 }
 /* Sur l'appareil où le prof reste connecté, le code n'est plus demandé */
+/* Le bouton « Espace prof » n'apparaît que sur un ordinateur, jamais sur une tablette ou un téléphone */
+const surOrdinateur = () => !!Ligne.jeton || (!localStorage.getItem('jeux-partagee') && matchMedia('(hover: hover) and (pointer: fine)').matches);
 const ouvrirProf = () => Ligne.jeton ? prof() : demanderCode('Espace réservé au prof.', prof);
-const VERSION = '30 décembre 2026';
+const VERSION = '31 décembre 2026';
 /* Les 4 espaces du prof, communs avec le menu : les mêmes onglets que dans mes-exercices/prof.js.
    Une adresse qui commence par # est une page du menu ; les autres sont ici. */
 const ESPACES = [
-  ['📅', 'Programmer', { '#prof': 'Ma semaine', dates: 'Calendrier des dictées', revisions: 'Mots des révisions', classe: 'Tablette d’aide' }],
+  ['📅', 'Ma journée', { '#prof': 'Ma journée' }],
   ['📊', 'Résultats', { '#suivi': 'Jeux', suivi: 'Dictées' }],
-  ['👥', 'Élèves', { cartes: 'Prénoms et cartes', qr: 'QR code des dictées' }],
-  ['⚙️', 'Réglages', { '#prof/reglages': 'École et jeux', reglages: 'Dictées' }],
+  ['👥', 'Élèves', { cartes: 'Prénoms et cartes', classe: 'Tablettes d’aide', qr: 'QR code des dictées' }],
+  ['⚙️', 'Réglages', { '#prof/reglages': 'École et jeux', dates: 'Calendrier des dictées', revisions: 'Mots des révisions', reglages: 'Dictées' }],
 ];
 const ONGLETS = Object.fromEntries(ESPACES.flatMap(e => Object.entries(e[2])).filter(([k]) => k[0] !== '#'));
-let onglet = 'classe';
+let onglet = 'cartes';
 const lienProf = (k, t, ici) => k[0] === '#' ? `<a href="${CONFIG.menu}${k}" ${ici ? 'aria-current="true"' : ''}>${t}</a>` : `<button data-t="${k}" ${ici ? 'aria-current="page"' : ''}>${t}</button>`;
 function prof(o = onglet) {
   onglet = typeof o === 'string' ? o : onglet;
   page(`${entete('Espace prof', () => P ? accueil() : connexion())}
-    <nav class="espaces" aria-label="Espace prof">${ESPACES.map(([i, t, p]) => lienProf(Object.keys(p)[0], `<i aria-hidden="true">${i}</i>${t}`, onglet in p)).join('')}</nav>
+    <nav class="espaces" aria-label="Espace prof">${ESPACES.map(([i, t, p]) => lienProf(Object.keys(p)[0], `<i aria-hidden="true">${i}</i><span>${t}</span>`, onglet in p)).join('')}</nav>
     <nav class="sous" aria-label="Pages">${Object.entries(ESPACES.find(e => onglet in e[2])[2]).map(([k, t]) => lienProf(k, t, k === onglet)).join('')}</nav><div id="volet"></div><p class="version">Version du ${VERSION}</p>`, 'prof');
   $$('[data-t]').forEach(b => b.onclick = () => prof(b.dataset.t));
   ({ classe: voletClasse, suivi: voletSuivi, cartes: voletCartes, dates: voletDates, revisions: voletRevisions, qr: voletQr, reglages: voletReglages })[onglet]($('#volet'));
@@ -38,9 +40,30 @@ const AIDES = {
   3: ['Lettres difficiles', 'La tablette dicte le mot et montre seulement ses lettres difficiles. Les autres cases restent vides.'],
   4: ['Cases vides', 'La tablette dicte le mot et montre seulement le nombre de lettres.'],
 };
+/* Un QR code par niveau : la tablette ouvre l'aide de la dictée de la semaine, sans connexion */
+const lienAide = n => `${location.origin.replace('null', 'file://') + location.pathname.replace(/index\.html$/, '')}#c=${Ligne.classe}&aide=${n}`;
+function lancerAide(id, n, attente, liste) { Aide.o = { aide: true, n, attente, i: 0, pret: {}, titre: DICTEES[id].titre, mots: liste.map(({ mot, dire }) => ({ mot, dire })) }; Aide.montrer(true); }
+/* Après le scan : un bouton, car Chrome ne laisse parler la tablette qu'après un premier geste */
+function departAide(n) {
+  const id = Reglages.courante();
+  ecran(`<section class="centre">${kezako({}, 'danse')}<h1>${esc(DICTEES[id].titre)}</h1><p>Aide ${n} : ${AIDES[n][0].toLowerCase()}. Écris ta dictée sur ta feuille.</p><button class="btn grand" data-go>Commencer</button></section>`, 'exo');
+  $('[data-go]').onclick = () => lancerAide(id, n, 15, motsDictes(id));
+}
+function qrAides(v) {
+  const local = /^(localhost|127\.|\[::1\])/.test(location.hostname) || location.protocol === 'file:';
+  v.insertAdjacentHTML('beforeend', !Ligne.classe ? '<p class="carte">Crée d’abord ta classe dans « QR code des dictées » pour avoir les QR codes d’aide.</p>' : `<section class="carte"><h1>Les 4 QR codes d’aide</h1><p>Imprime-les une seule fois. Scanne celui du bon niveau avec la tablette : l’aide s’ouvre sur la prochaine dictée du calendrier, sans adresse mail ni mot de passe. Garde la feuille avec toi.</p>${local ? '<p class="note">La page n’est pas en ligne ici : imprime-les depuis l’adresse publique.</p>' : ''}
+    <div class="qr-aides">${Object.entries(AIDES).map(([k, [t]]) => `<div class="qr-aide"><div data-qa="${k}"></div><b>Aide ${k}</b><span>${t}</span></div>`).join('')}</div><button class="btn" data-ia>Imprimer les 4 QR codes</button></section>`);
+  if (!Ligne.classe) return;
+  const qr = Object.keys(AIDES).map(k => { const c = qrCanvas(lienAide(k), 6); c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'QR code de l’aide ' + k); $(`[data-qa="${k}"]`, v).append(c); return c; });
+  $('[data-ia]', v).onclick = () => imprimer(`<h2>Aide à la dictée</h2>${$('.qr-aides', v).outerHTML}`, ...qr);
+}
 function voletClasse(v) {
+  v.innerHTML = ''; qrAides(v);
+  const z = document.createElement('details'); z.className = 'carte'; z.innerHTML = '<summary><b>Choisir une autre dictée ou un autre ordre</b></summary><div></div>'; v.append(z); formulaireAide(z.lastChild);
+}
+function formulaireAide(v) {
   const ch = { n: 1, o: 0, attente: 15, ...lire('choix-classe', {}) }, c = Reglages.courante();
-  v.innerHTML = `<form class="carte formulaire"><h1>Préparer une tablette d’aide</h1><p>L’élève écrit sa dictée <b>sur sa feuille</b>. La tablette l’aide mot par mot, il n’écrit rien dessus. Prévois un casque, car elle dicte chaque mot.</p>
+  v.innerHTML = `<form class="formulaire"><p>L’aide se lance sur cet appareil. L’élève écrit sa dictée <b>sur sa feuille</b>. Prévois un casque : la tablette dit chaque mot, mais ne lit aucune phrase.</p>
     <label>Dictée<select id="di">${ORDRE.map(id => `<option value="${id}" ${id === c ? 'selected' : ''}>${DICTEES[id].titre}</option>`).join('')}</select></label>
     <fieldset><legend>Niveau d’aide</legend>${Object.entries(AIDES).map(([k, [t, s]]) => `<label class="choix"><input type="radio" name="n" value="${k}" ${k === String(ch.n) ? 'checked' : ''}><span><b>${k}. ${t}</b><small>${s}</small></span></label>`).join('')}</fieldset>
     <label id="att">Attente avant de pouvoir revoir le mot<select id="at">${[10, 15, 20, 30, 45, 60].map(s => `<option value="${s}" ${s === ch.attente ? 'selected' : ''}>${s} secondes</option>`).join('')}</select></label>
@@ -56,7 +79,7 @@ function voletClasse(v) {
   $('form', v).onchange = maj; maj();
   $('form', v).onsubmit = e => {
     e.preventDefault(); const n = niveau(), attente = +$('#at').value; ecrire('choix-classe', { n, attente, o: +$('#or').value });
-    Aide.o = { aide: true, n, attente, i: 0, pret: {}, titre: DICTEES[$('#di').value].titre, mots: mots().map(({ mot, dire, phrase, auto }) => ({ mot, dire, phrase, auto })) }; Aide.montrer(true);
+    lancerAide($('#di').value, n, attente, mots());
   };
 }
 /* Position des lettres difficiles d'un mot, de la plus piégeuse à la moins piégeuse.
@@ -109,10 +132,10 @@ const Aide = {
   },
   eclair() {
     const o = this.o, z = $('.zone'), m = o.mots[o.i]; o.pret[o.i] = Date.now() + 5000 + o.attente * 1000; ecrire('classe', o);
-    z.innerHTML = `${this.dessin(m, 2)}<div class="sablier"><i></i></div>`; Voix.dire([m.dire, ...(m.auto ? [m.phrase] : [])]);
+    z.innerHTML = `${this.dessin(m, 2)}<div class="sablier"><i></i></div>`; Voix.dire([m.dire]);
     clearTimeout(this.t); this.t = setTimeout(() => z.isConnected && this.cache(), 5000);
   },
-  fermer() { demanderCode('Pour fermer l’aide, il faut le code du prof.', () => { clearTimeout(this.t); Voix.stop(); oublier('classe'); this.o = null; prof('classe'); }); },
+  fermer() { demanderCode('Pour fermer l’aide, il faut le code du prof.', () => { clearTimeout(this.t); Voix.stop(); oublier('classe'); this.o = null; Ligne.jeton ? prof('classe') : location.replace(CONFIG.menu); }); },
 };
 /* Après correction des feuilles : le prof touche les mots ratés, ils deviennent « à revoir » pour l'élève */
 function encoder(p, id, apres) {

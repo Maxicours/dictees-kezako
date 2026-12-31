@@ -11,12 +11,20 @@ const Eleves = (() => {
   const profils = () => Object.values(lire("dk-profils", {})).filter(p => p && CODE.test(p.code) && p.nom).map(p => ({ id: String(p.id), code: p.code, nom: String(p.nom).slice(0, 24) })).sort((a, b) => a.nom.localeCompare(b.nom));
 
   /* Résultats : h = parties, m = meilleur score par compétence, s = jeux LearningApps réussis, a = avis du prof,
-     v = révision (case, date), d = le tableau du jour { j: jour, g: groupe, l: { ligne: [0 rien, 1 commencé, 2 fini ; date] }, i: jeu ouvert, t: date } */
+     v = révision (case, date), d = le tableau du jour { j: jour, g: groupe, l: { ligne: [0 rien, 1 commencé, 2 fini ; date] }, i: jeu ouvert, t: date },
+     p = programmes préparés par le prof pour cet élève seulement { jour: { t: date, g: numéro du petit groupe, o, k, lignes } } ; sans lignes = comme la classe */
   const nombre = x => Number.isFinite(+x) ? Math.max(0, +x) : 0;
   const paires = (o, f) => Object.fromEntries(Object.entries(o && typeof o === "object" ? o : {}).filter(([k]) => CLE.test(k)).map(([k, v]) => [k, f(v)]).filter(([, v]) => v != null));
   /* Les 200 dernières parties, et toujours les 2 dernières qui comptent pour chaque compétence */
   function tailler(h) {
     return h.filter((x, i, l) => i >= l.length - 200 || (quiCompte(x) && l.slice(i + 1).filter(y => y.c === x.c && quiCompte(y)).length < 2));
+  }
+  function programmes(p) {
+    const vieux = new Date(Date.now() - 14 * 864e5).toISOString().slice(0, 10);
+    return Object.fromEntries(Object.entries(p && typeof p === "object" ? p : {}).filter(([j, x]) => /^\d{4}-\d\d-\d\d$/.test(j) && j >= vieux && x && typeof x === "object").map(([j, x]) => {
+      const lignes = lignesPropres(x.lignes);
+      return [j, { t: nombre(x.t), ...(lignes.length && { g: nombre(x.g), ...reglesPropres(x), lignes }) }];
+    }));
   }
   function propre(r) {
     return {
@@ -26,6 +34,7 @@ const Eleves = (() => {
       a: paires(r?.a, v => Array.isArray(v) && [0, 1, 2, 3, 4].includes(v[0]) ? [v[0], nombre(v[1])] : null),
       v: paires(r?.v, v => Array.isArray(v) && [0, 1, 2, 3, 4].includes(v[0]) ? [v[0], nombre(v[1])] : null),
       d: /^\d{4}-\d\d-\d\d$/.test(r?.d?.j) ? { j: r.d.j, g: [1, 2].includes(r.d.g) ? r.d.g : 0, l: Object.fromEntries(Object.entries(paires(r.d.l, v => Array.isArray(v) && [0, 1, 2].includes(v[0]) ? [v[0], nombre(v[1])] : null)).slice(0, 40)), i: CLE.test(r.d.i) ? String(r.d.i) : "", t: nombre(r.d.t) } : null,
+      p: programmes(r?.p),
     };
   }
   /* Le même jour sur deux tablettes : pour chaque ligne, le dernier changement compte */
@@ -36,7 +45,8 @@ const Eleves = (() => {
     return { ...neuf, l };
   }
   function fusion(a, b) {
-    const r = { d: fusionJour(a.d, b.d), v: { ...a.v }, h: tailler([...new Map([...a.h, ...b.h].map(x => [x.t + x.c, x])).values()].sort((x, y) => x.t - y.t)), m: { ...a.m }, s: { ...a.s }, a: { ...a.a } };
+    const r = { d: fusionJour(a.d, b.d), v: { ...a.v }, h: tailler([...new Map([...a.h, ...b.h].map(x => [x.t + x.c, x])).values()].sort((x, y) => x.t - y.t)), m: { ...a.m }, s: { ...a.s }, a: { ...a.a }, p: { ...a.p } };
+    for (const j in b.p) if (!r.p[j] || b.p[j].t > r.p[j].t) r.p[j] = b.p[j];
     for (const k in b.m) r.m[k] = Math.max(r.m[k] || 0, b.m[k]);
     for (const k in b.s) if (!r.s[k] || b.s[k][0] > r.s[k][0]) r.s[k] = b.s[k];
     for (const k in b.a) if (!r.a[k] || b.a[k][1] > r.a[k][1]) r.a[k] = b.a[k];
@@ -67,13 +77,19 @@ const Eleves = (() => {
   const contenu = d => { try { return JSON.parse(d.fields.data.stringValue) || {}; } catch { return {}; } };
   /* Relit la fiche en ligne, y ajoute nos résultats, la renvoie. Le reste de la fiche (dictées) n'est pas touché. */
   async function envoyer(code, mien, entetes = {}) {
-    const doc = await appel(adresse(code));
-    if (!doc) return null; // carte effacée par le prof
-    const data = contenu(doc);
-    data.jx = fusion(propre(data.jx), mien);
-    await appel(adresse(code, "&currentDocument.exists=true"), { method: "PATCH", headers: { "Content-Type": "application/json", ...entetes },
-      body: JSON.stringify({ fields: { data: { stringValue: JSON.stringify(data) }, maj: { stringValue: doc.fields.maj?.stringValue || "" } } }) });
-    return data.jx;
+    for (let essai = 0; ; essai++) {
+      const doc = await appel(adresse(code));
+      if (!doc) return null; // carte effacée par le prof
+      const data = contenu(doc);
+      data.jx = fusion(propre(data.jx), mien);
+      // Si le prof et la tablette écrivent au même moment, le deuxième relit la fiche et recommence : rien n'est perdu.
+      const seulement = doc.updateTime ? "updateTime=" + encodeURIComponent(doc.updateTime) : "exists=true";
+      try {
+        await appel(adresse(code, "&currentDocument." + seulement), { method: "PATCH", headers: { "Content-Type": "application/json", ...entetes },
+          body: JSON.stringify({ fields: { data: { stringValue: JSON.stringify(data) }, maj: { stringValue: doc.fields.maj?.stringValue || "" } } }) });
+        return data.jx;
+      } catch (e) { if (essai >= 4 || ![400, 409, 412].includes(e.status)) throw e; await new Promise(f => setTimeout(f, 200 + Math.random() * 600)); }
+    }
   }
   let file = Promise.resolve(); // un envoi à la fois
   function synchroniser(code = qui) {
@@ -124,6 +140,15 @@ const Eleves = (() => {
       res = garde();
       return synchroniser();
     },
+    /* Le prof vient de changer un programme : on relit la fiche, sans rien écrire */
+    async relire() {
+      const code = qui;
+      if (!CODE.test(code) || !classe()) return;
+      const doc = await appel(adresse(code));
+      if (!doc) return;
+      const d = garde(code), tout = { ...fusion(d, propre(contenu(doc).jx)), attente: d.attente };
+      ecrire(coffre(code), tout); if (code === qui) res = tout;
+    },
     async existe(code) { return !!await appel(adresse(code)); },
     ajouterProfil(nom, code) {
       const id = (nom.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "eleve") + "-" + code;
@@ -166,6 +191,10 @@ const Eleves = (() => {
         page = r?.nextPageToken || "";
       } while (page);
       return l.sort((a, b) => a.nom.localeCompare(b.nom));
+    },
+    /* prog = { g, o, k, lignes }, ou null pour faire comme la classe */
+    async programme(code, jour, prog) {
+      return envoyer(code, propre({ p: { [jour]: { t: Date.now(), ...prog } } }), { Authorization: "Bearer " + await Verrous.jeton() });
     },
     async avis(code, comp, statut) {
       return envoyer(code, propre({ a: { [comp]: [statut, Date.now()] } }), { Authorization: "Bearer " + await Verrous.jeton() });

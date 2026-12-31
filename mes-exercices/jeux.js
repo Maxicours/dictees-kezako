@@ -9,7 +9,7 @@ const JEUX = {
   entrainement: ["✏️", "Je m'entraîne"], assoc: ["🔗", "Les paires"], memory: ["🃏", "Memory"], chasse: ["🔍", "La chasse"],
   vf: ["👍", "Vrai ou faux"], ordre: ["🪜", "Dans l'ordre"], tri: ["🧺", "Je range"], course: ["🐎", "La course"], chrono: ["⏱️", "Le chrono"],
 };
-const REUSSI = 60; // % pour ouvrir le niveau suivant
+const REUSSI = 60; // % pour conseiller le niveau suivant
 const hasard = l => l[Math.floor(Math.random() * l.length)];
 function melanger(l) { const r = [...l]; for (let i = r.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [r[i], r[j]] = [r[j], r[i]]; } return r; }
 const nbEtoiles = pc => pc === 100 ? 3 : pc >= 80 ? 2 : pc >= REUSSI ? 1 : 0;
@@ -41,7 +41,7 @@ const bouton = (texte, onclick, classe = "btn grand", plus = {}) => el("button",
 /* ---------- Écrans d'un chapitre : les niveaux, puis les jeux du niveau, puis le jeu ---------- */
 function ecranChapitre(c, [niveau, jeu], retour, essai) {
   const m = MAISON[c.id], ici = [essai ? "essai" : "jeu", c.id];
-  const score = n => Eleves.resultats.m[`${m.comp}.${n}`] || 0, ferme = n => !essai && n > 1 && score(n - 1) < REUSSI;
+  const score = n => Eleves.resultats.m[`${m.comp}.${n}`] || 0, ferme = n => !essai && !niveauxOuverts(c.id).includes(n); // tout est ouvert, sauf si le prof choisit des niveaux
   const etoiles = (n, j) => Eleves.resultats.m[`${m.comp}.${n}-${j}`] || 0, gagnes = n => m.jeux[n].filter(j => etoiles(n, j)).length;
   if (niveau === "0") return [entete(c.titre, lien(...ici)), ...m.lecon(c), el("div", { class: "pied" }, el("a", { class: "btn grand", href: lien(...ici, "1") }, "Je joue !"))];
   if (["1", "2", "3"].includes(niveau) && !ferme(+niveau)) {
@@ -51,8 +51,8 @@ function ecranChapitre(c, [niveau, jeu], retour, essai) {
       el("div", { class: "cartes choixJeu " + couleur(c.branche) }, ...m.jeux[n].map(j => el("a", { class: "carteJeu", href: lien(...ici, String(n), j) },
         el("span", { class: "vignette", "aria-hidden": "true" }, JEUX[j][0]), el("b", {}, JEUX[j][1]), rangEtoiles(etoiles(n, j)))))];
   }
-  const suivant = [1, 2, 3].find(n => score(n) < REUSSI);
-  return [entete(c.titre, retour), scene(suivant ? suivant === 1 ? "Commence par le niveau 1 !" : `Bravo ! Essaie le niveau ${suivant} !` : "Bravo, tu connais ce chapitre !"),
+  const suivant = [1, 2, 3].find(n => !ferme(n) && score(n) < REUSSI);
+  return [entete(c.titre, retour), scene(suivant ? !score(suivant) && ![1, 2, 3].some(n => score(n) >= REUSSI) ? `Commence par le niveau ${suivant} !` : `Bravo ! Essaie le niveau ${suivant} !` : "Bravo, tu connais ce chapitre !"),
     el("div", { class: "tuiles n3" }, ...[1, 2, 3].map(n => {
       const f = ferme(n), dedans = [el("span", { class: "numero" }, String(n)), el("span", { class: "vignette", "aria-hidden": "true" }, m.niveaux[n][0]), el("b", {}, m.niveaux[n][1]),
         el("span", { class: "gagnes" }, `⭐ ${gagnes(n)} sur ${m.jeux[n].length}`), el("span", { class: "jouer" }, f ? "🔒 Pas encore" : "Je joue !")];
@@ -71,7 +71,7 @@ function partie(c, niveau, jeu, ici, essai) {
     toucheClavier = null;
     fautes = [...new Set(fautes)];
     if (!essai && n) { Eleves.partie(`${m.comp}.${niveau}`, bons, n, fautes, jeu, etoiles); if (etoiles) reussite(c.id, `${niveau}-${jeu}`); }
-    const boutons = [], ouvre = niveau < 3 && (essai || (Eleves.resultats.m[`${m.comp}.${niveau}`] || 0) >= REUSSI);
+    const boutons = [], ouvre = niveau < 3 && (essai || niveauxOuverts(c.id).includes(niveau + 1)) && (essai || (Eleves.resultats.m[`${m.comp}.${niveau}`] || 0) >= REUSSI);
     if (!essai && estImpose(c.id) && atteint(faitsImposes(), c.id)) boutons.push(["Mes jeux →", "#ecole"]);
     boutons.push(["Un autre jeu", chapitre]);
     if (ouvre) boutons.push([`Niveau ${niveau + 1}`, lien(...ici, String(niveau + 1))]);
