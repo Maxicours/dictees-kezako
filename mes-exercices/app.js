@@ -22,6 +22,8 @@ function estOuvert(date, reglages = {}) {
   for (const { type, value } of new Intl.DateTimeFormat("fr-BE", { timeZone: "Europe/Brussels", weekday: "long", year: "numeric",
     month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(date)) p[type] = value;
   const jour = `${p.year}-${p.month}-${p.day}`, heure = `${p.hour}:${p.minute}`;
+  const soir = reglages.soirs?.[jour];
+  if (soir && heure >= "07:00" && heure < soir) return true; // « À la maison » : ouvert ce jour-là jusqu'à l'heure choisie
   if (["ouvert", "ferme"].includes(reglages.mode) && (!reglages.fin || jour <= reglages.fin)) return reglages.mode === "ouvert";
   if (CONGES.some(([debut, fin]) => jour >= debut && jour <= fin)) return false;
   const h = (reglages.horaires || HORAIRES)[p.weekday];
@@ -57,18 +59,40 @@ const motDuJour = () => { const r = Verrous.reglages; return r.mot && (!r.motFin
 const quiJoue = (titre = "Tu joues avec le compte de", retour = null) => el(retour ? "header" : "div", { class: "quiJoue" },
   retour ? el("button", { class: "rond", type: "button", "aria-label": "Retour", onclick: () => { location.hash = retour; } }, "←") : null,
   el(retour ? "h1" : "p", { tabindex: retour ? "-1" : null }, ...(Eleves.nom ? [el("small", {}, titre), Eleves.nom] : [titre])),
-  Eleves.nom || Eleves.qui === "sans" && Eleves.classe() ? el("button", { type: "button", class: "btn pasMoi", onclick: () => { changerEleve(null); location.hash = !Eleves.profils().length ? "#" : ouvert() ? "#ecole" : "#carte"; afficher(); } }, "Ce n'est pas moi") : null);
+  Eleves.nom || Eleves.qui === "sans" && Eleves.classe() ? el("button", { type: "button", class: "btn pasMoi", onclick: () => { changerEleve(null); location.hash = "#"; afficher(); } }, "Ce n'est pas moi") : null);
 /* L'espace prof s'ouvre depuis un ordinateur : le bouton n'apparaît pas sur les tablettes ni les téléphones */
 const surOrdinateur = () => Verrous.connecte || (!Eleves.partagee() && matchMedia("(hover: hover) and (pointer: fine)").matches);
-function accueil(etat) {
-  const mot = motDuJour(), nom = Eleves.nom;
-  const ecole = etat ? el("a", { class: "tuile grande c-bleu", href: "#ecole" }, picto("🏫"), el("b", {}, "Exercices de l'école"))
-    : el("div", { class: "tuile grande ferme" }, picto("🔒"), el("b", {}, "Exercices de l'école"), el("small", {}, "À faire en classe"));
-  const heros = el("div", { class: "heros" }, dessin(DECOR, "fond"), dessin(KEZAKO, "bonhomme danse"), el("div", { class: "bulle" + (mot.length > 70 ? " longue" : "") }, mot || "Que veux-tu faire ?", mot ? ecouter(mot) : null));
-  return [nom ? quiJoue() : null, heros, el("h1", { class: "centre", tabindex: "-1" }, "Les exercices de Prof Kézako"),
-    el("div", { class: "deux" }, ecole, el("a", { class: "tuile grande c-orange", href: LIEN_DICTEES }, picto("✏️"), el("b", {}, "Je prépare ma dictée"))),
-    surOrdinateur() ? el("a", { class: "lien", href: "#prof" }, "Espace prof") : null].filter(Boolean);
+/* Les nouveaux écrans (accueil, jeux libres, records) sont dessinés par libres.js */
+const libreOuvert = id => !Verrous.reglages.libresOff.includes(id);
+const niveauLibre = {}; // dernier niveau choisi dans chaque jeu libre
+function recordsLibres() {
+  const r = memoire(casier("libres"), {});
+  return Object.fromEntries(Object.entries(r).filter(([k, v]) => /^[a-z]+-[123]$/.test(k) && Array.isArray(v)).map(([k, v]) => [k, [Math.min(3, Math.max(0, +v[0] || 0)), Math.max(0, +v[1] || 0)]]));
 }
+const aller = h => { location.hash = h; };
+function pasMoi() { changerEleve(null); aller("#"); afficher(); }
+/* Les tuiles de l'accueil, dans l'état où l'élève peut les ouvrir */
+function tuilesAccueil(etat) {
+  const r = Verrous.reglages, l = lignesDuJour(), fini = l.length > 0 && l.every(ligneFinie), attend = r.apres && !Eleves.invite && l.length > 0 && !fini;
+  return Libres.TUILES.map(t => t[0]).filter(id => !r.tuilesOff.includes(id) && (id !== "revision" || accessible(REVISION.id))).map(id => {
+    if (id === "dictee" || id === "records") return { id };
+    if (!etat) return { id, ferme: true, texte: "Ouvre à l'école" };
+    if (id === "ecole") { const n = l.filter(x => !ligneFinie(x)).length; return { id, fini, texte: fini ? "Fini pour aujourd'hui !" : n ? `Encore ${n} activité${n > 1 ? "s" : ""}` : "" }; }
+    return id === "libre" && attend ? { id, ferme: true, texte: "Quand ton travail est fini" } : { id };
+  });
+}
+const libreFerme = () => tuilesAccueil(true).find(t => t.id === "libre")?.ferme !== undefined || Verrous.reglages.tuilesOff.includes("libre");
+const soir = () => +maintenant().toLocaleTimeString("fr-BE", { timeZone: "Europe/Brussels", hour: "2-digit", hourCycle: "h23" }).slice(0, 2) >= 18;
+const accueil = etat => [Libres.accueil({ nom: Eleves.nom, mot: motDuJour(), voix: !!voix(), soir: soir(), prof: surOrdinateur(), changer: Eleves.qui !== null && (!!Eleves.nom || !!Eleves.classe()), tuiles: tuilesAccueil(etat) },
+  { dire: t => dire(t), sortir: pasMoi, prof: () => aller("#prof"), tuile: id => id === "dictee" ? location.assign(LIEN_DICTEES) : aller({ ecole: "#ecole", libre: "#libre", revision: lien("jeu", REVISION.id), records: "#records" }[id]) })];
+function surpriseLibre() {
+  const l = Libres.JEUX.filter(j => libreOuvert(j.id) && j.id !== surpriseLibre.avant), j = l[Math.floor(Math.random() * l.length)] || Libres.JEUX.find(x => libreOuvert(x.id));
+  surpriseLibre.avant = j.id; aller(lien("libre", j.id));
+}
+const ecranBiblio = () => [Libres.biblio({ nom: Eleves.nom, ouverts: libreOuvert, rec: recordsLibres() }, { retour: () => aller("#"), surprise: surpriseLibre, jeu: id => aller(lien("libre", id)) })];
+const ecranRecords = () => [Libres.records({ nom: Eleves.nom, rec: recordsLibres() }, { retour: () => aller("#") })];
+const ecranLibre = (id, retour) => [Libres.jeu({ id, niveau: niveauLibre[id] || 1, voix: !!voix(), rec: recordsLibres(), garder: rec => { if (retour === "#libre") retenir(casier("libres"), rec); } },
+  { dire: t => dire(t), retour: () => aller(retour), niveau: n => { niveauLibre[id] = +n; dernier = ""; afficher(); } })];
 /* ---------- Réussites, retenues sur cette tablette seulement ----------
    LearningApps envoie « AppSolved|identifiant|… » à chaque jeu réussi, et le même message
    avec l'identifiant de la collection quand tout est terminé. */
@@ -142,15 +166,22 @@ const versDictee = () => { try { sessionStorage.setItem("jeux-dictee", "cours");
 
 /* Lecture à voix haute : une voix française installée sur l'appareil si possible */
 const voix = () => { const l = (window.speechSynthesis?.getVoices() || []).filter(v => /^fr/i.test(v.lang)); return l.find(v => v.localService) || l[0]; };
-function dire(texte) {
-  const v = voix();
+/* Kézako parle comme un vieux savant : voix d'homme si la tablette en a une, plus grave et plus lente.
+   « claire » = la voix normale, quand il faut bien entendre pour répondre (dictée de nombres, texte à écouter). */
+const HOMME = /\b(paul|thomas|henri|nicolas|jacques|daniel|guillaume|antoine|claude|alain|male|homme)\b/i;
+function voixKezako() {
+  const l = (window.speechSynthesis?.getVoices() || []).filter(v => /^fr/i.test(v.lang) && HOMME.test(v.name)), ici = l.filter(v => v.localService);
+  return ici.find(v => /^fr.(BE|FR)/i.test(v.lang)) || ici[0];
+}
+function dire(texte, claire = false) {
+  const papy = !claire && voixKezako(), v = papy || voix();
   if (!v) return;
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(nombresBelges(texte));
-  u.voice = v; u.lang = v.lang; u.rate = 0.9;
+  u.voice = v; u.lang = v.lang; u.rate = claire ? 0.9 : 0.8; u.pitch = claire ? 1 : papy ? 0.65 : 0.45;
   speechSynthesis.speak(u);
 }
-const ecouter = texte => el("button", { type: "button", class: "ecouter", "aria-label": "Écouter : " + texte, onclick: () => dire(texte) }, "🔊");
+const ecouter = (texte, claire = false) => el("button", { type: "button", class: "ecouter", "aria-label": "Écouter : " + texte, onclick: () => dire(texte, claire) }, "🔊");
 const majVoix = () => document.body.classList.toggle("sans-voix", !voix());
 window.speechSynthesis?.addEventListener?.("voiceschanged", majVoix);
 
@@ -159,14 +190,21 @@ const couleur = b => "e" + (b === DICTEE.branche || b === REVISION.branche ? 5 :
 
 /* ---------- Qui joue ? La même carte que pour les dictées ---------- */
 let codeCarte = "";
-const quiManque = () => !!Eleves.classe() && Eleves.qui === null;
+let autreCarte = false; // à la maison : ajouter une carte alors qu'il y a déjà des prénoms
+const quiManque = () => Eleves.qui === null;
 function ecranQui() {
   const message = el("p", { class: "erreur", role: "alert" }), bouton = el("button", { class: "btn grand" }, "C'est parti !");
   const prenom = el("input", { maxlength: 24, autocomplete: "off", required: true }), code = el("input", { maxlength: 20, placeholder: "renard-1234", autocomplete: "off", autocapitalize: "none", spellcheck: "false", required: true });
   code.value = codeCarte;
-  const entrer = q => { codeCarte = ""; const p = changerEleve(q); if (location.hash === "#carte") location.hash = "#"; afficher(); p?.then(() => { if (dernier?.startsWith("table") && !document.querySelector(".partie")) dernier = ""; afficher(); }); };
-  const l = Eleves.profils();
-  return [entete("Qui joue ?", "#"), scene(l.length ? "Touche ton prénom !" : "Prends ta carte !"),
+  const entrer = q => { codeCarte = ""; autreCarte = false; const p = changerEleve(q); if (location.hash === "#carte") location.hash = "#"; afficher(); p?.then(() => { if (dernier?.startsWith("table") && !document.querySelector(".partie")) dernier = ""; afficher(); }); };
+  const l = Eleves.profils(), prof = surOrdinateur();
+  const haut = el("header", { class: "tete" }, l.length ? el("button", { class: "rond", type: "button", "aria-label": "Retour", onclick: () => { codeCarte = ""; autreCarte = false; dernier = ""; aller("#"); afficher(); } }, "←") : null, el("h1", { tabindex: "-1" }, "Qui joue ?"));
+  if (l.length && !codeCarte && !autreCarte) return [Libres.qui({ noms: l.map(p => [p.code, p.nom]), invite: Eleves.partagee(), sans: !Eleves.partagee(), soir: soir(), prof },
+    { qui: entrer, prof: () => aller("#prof"), carte: () => { autreCarte = true; dernier = ""; afficher(); } })];
+  // Sans la classe (QR code de la carte jamais scanné), on ne peut pas vérifier un code.
+  if (!Eleves.classe()) return [haut, scene("Scanne le QR code de ta carte !"), el("section", { class: "carte" }, el("p", {}, "Ouvre l'appareil photo de la tablette et montre-lui ta carte. Ensuite, le site te reconnaîtra tout seul.")),
+    el("div", { class: "pied" }, el("button", { type: "button", class: "btn doux grand", onclick: () => entrer("sans") }, "Jouer sans carte")), prof ? el("a", { class: "lien", href: "#prof" }, "Espace prof") : null].filter(Boolean);
+  return [haut, scene(l.length ? "Touche ton prénom !" : "Prends ta carte !"),
     l.length ? el("div", { class: "prenoms" + (l.length > 6 ? " classe" : "") }, ...l.map(p => el("button", { type: "button", class: "btn doux grand", onclick: () => entrer(p.code) }, p.nom))) : null,
     Eleves.partagee() && !codeCarte ? null : el("form", { class: "carte", onsubmit: async e => {
       e.preventDefault(); message.textContent = "";
@@ -179,7 +217,7 @@ function ecranQui() {
       bouton.disabled = false;
     } }, el("label", {}, "Ton prénom", prenom), el("label", {}, "Ton code secret", code), message, bouton),
     Eleves.partagee() ? el("button", { type: "button", class: "btn invite", onclick: () => entrer("sans") }, picto("👋"), el("span", {}, "Invité", el("small", {}, "Je viens d'une autre classe")))
-      : el("button", { type: "button", class: "lien", onclick: () => entrer("sans") }, "Jouer sans carte")].filter(Boolean);
+      : el("button", { type: "button", class: "lien", onclick: () => entrer("sans") }, "Jouer sans carte"), prof ? el("a", { class: "lien", href: "#prof" }, "Espace prof") : null].filter(Boolean);
 }
 /* Après le scan de la liste par le prof */
 const ecranPrete = () => [entete("Tablette prête !", "#"), scene(`${Eleves.profils().length} prénoms sont sur cette tablette.`),
@@ -269,11 +307,14 @@ function afficher() {
   let [page, choix] = chemin, contenu, cle;
   const prof = ["prof", "essai", "suivi"].includes(page);
   if (page === "carte" && !quiManque()) page = "";
-  if (!prof && !etat && !["prete", "carte"].includes(page)) page = "";
+  if (!prof && !etat && !["prete", "carte", "records"].includes(page)) page = "";
+  if (page === "libre" && libreFerme()) page = "";
+  if (!prof && !["prete", "carte"].includes(page) && quiManque()) page = "carte"; // on se connecte avant tout
   const c = (page === "jeu" || page === "essai") && (choix === REVISION.id ? REVISION : chapitres.find(x => x.id === choix));
 
   if (page === "essai" && c === REVISION && Verrous.connecte) { cle = "tableEssaiRevision"; contenu = () => ecranRevision(true); }
   else if (page === "essai" && c && MAISON[c.id] && Verrous.connecte) { cle = "tableEssai" + chemin.slice(1).join("/"); contenu = () => ecranChapitre(c, chemin.slice(2), retourProf, true); }
+  else if (page === "essai" && choix === "libre" && Verrous.connecte && Libres.JEUX.some(j => j.id === chemin[2])) { cle = "libre" + chemin[2]; contenu = () => ecranLibre(chemin[2], retourProf); }
   else if (page === "prete" && Eleves.partagee()) { cle = "prete"; contenu = ecranPrete; }
   else if (page === "suivi" && Verrous.connecte) { cle = "suivi"; contenu = ecranSuivi; }
   else if (page === "essai" && c && Verrous.connecte) { cle = "essai" + c.id; contenu = () => jeu(c, retourProf, true); }
@@ -282,7 +323,10 @@ function afficher() {
     if (page === "prof") retourProf = volet ? lien("prof", volet) : "#prof";
     cle = "prof" + Verrous.connecte + volet; contenu = () => ecranProf(volet);
   }
-  else if (page === "carte" || (["ecole", "tous", "jeu"].includes(page) && quiManque())) { cle = "qui"; contenu = ecranQui; }
+  else if (page === "carte") { cle = "qui"; contenu = ecranQui; }
+  else if (page === "libre" && Libres.JEUX.some(j => j.id === choix && libreOuvert(choix))) { cle = "libre" + choix; contenu = () => ecranLibre(choix, "#libre"); }
+  else if (page === "libre") { cle = "biblio" + Verrous.reglages.libresOff; contenu = ecranBiblio; }
+  else if (page === "records") { cle = "records"; contenu = ecranRecords; }
   else if (page === "jeu" && c === REVISION && accessible(c.id)) { cle = "tableRevision"; contenu = () => ecranRevision(false); }
   else if (page === "jeu" && c && MAISON[c.id] && accessible(c.id)) { cle = "table" + chemin.slice(1).join("/") + (chemin[3] ? "" : "[" + niveauxOuverts(c.id)); contenu = () => ecranChapitre(c, chemin.slice(2), origine, false); }
   else if (page === "jeu" && c && accessible(c.id)) { cle = "jeu" + c.id; contenu = () => jeu(c, origine); }
@@ -295,23 +339,26 @@ function afficher() {
       origine = lien("tous", matiere);
       cle = "tous" + matiere + etatJeux; contenu = () => ecranTous(direct ? "#" : "#ecole");
     } else { origine = "#ecole"; cle = "ecole" + etatJeux; contenu = ecranTravail; }
-  } else { cle = "accueil" + etat + motDuJour() + Eleves.qui; contenu = () => accueil(etat); }
+  } else { origine = "#"; cle = "accueil" + Eleves.qui + motDuJour() + soir() + JSON.stringify(tuilesAccueil(etat)); contenu = () => accueil(etat); }
 
   if (cle === dernier) return;
   const joue = c && page === "jeu" && /^(table|jeu)/.test(cle) ? c.id : "";
   const premier = dernier === null, avant = dernier || "";
-  if (avant.startsWith("tous")) hauteurs[avant.split("[")[0]] = [scrollY, document.querySelector(".jeux")?.scrollTop || 0];
+  if (/^(tous|biblio)/.test(avant)) hauteurs[avant.split("[")[0]] = [scrollY, document.querySelector(".jeux")?.scrollTop || 0];
   window.speechSynthesis?.cancel();
   dernier = cle;
+  Libres.arreter();
   const enJeu = /^(jeu|essai)/.test(cle);
   document.body.classList.toggle("en-jeu", enJeu);
   document.body.classList.toggle("en-journee", cle === "proftrue");
   document.body.classList.toggle("en-salle", /^(tous|ecole|table|qui)/.test(cle));
   majVoix();
   if (!enJeu) { enCours = null; if (!cle.startsWith("table")) quitterGrandEcran(); }
-  document.getElementById("app").replaceChildren(...contenu());
+  const ecran = contenu();
+  document.body.classList.toggle("en-libre", ecran[0].classList.contains("avecOmbre"));
+  document.getElementById("app").replaceChildren(...ecran);
   // Au retour d'un jeu (ou si le prof change un verrou), l'élève retrouve sa place.
-  const place = /^(jeu|tous|table)/.test(avant) && hauteurs[cle.split("[")[0]] || [0, 0];
+  const place = /^(jeu|tous|table|libre)/.test(avant) && hauteurs[cle.split("[")[0]] || [0, 0];
   if (cle.startsWith("tous")) {
     document.querySelector(".jeux").scrollTop = place[1];
     document.querySelector(".matiere[aria-current]").scrollIntoView({ block: "nearest", inline: "center" });
@@ -351,6 +398,25 @@ for (const t of ["pointerdown", "keydown", "message"]) addEventListener(t, () =>
 setInterval(oublierEleve, 20000);
 setInterval(afficher, 10000);
 setInterval(relireVerrous, 60000);
+/* Nouvelle version envoyée sur GitHub : la page se recharge seule, jamais pendant un jeu ni pendant qu'on écrit */
+const Maj = {
+  page: +/v=(\d+)/.exec(document.querySelector('script[src^="app.js"]').src)?.[1] || 0, neuve: 0, vu: Date.now(), geste: Date.now(),
+  async chercher() {
+    if (document.hidden || Date.now() - this.vu < 5 * 60000) return;
+    this.vu = Date.now();
+    try { const r = await fetch(location.pathname + "?maj=" + Date.now(), { cache: "no-store" }); if (r.ok) this.neuve = +/app\.js\?v=(\d+)/.exec(await r.text())?.[1] || 0; } catch { /* hors ligne */ }
+    this.appliquer();
+  },
+  appliquer() {
+    if (this.neuve <= this.page || Date.now() - this.geste < 8000 || !(/^(accueil|qui|ecole|tous|biblio|records)/.test(dernier) && ![...document.querySelectorAll("input")].some(i => i.value))) return;
+    // Un seul essai toutes les 10 minutes : le site peut encore servir l'ancienne page quelques minutes.
+    try { if (Date.now() - (+sessionStorage.getItem("jeux-maj") || 0) < 10 * 60000) return; sessionStorage.setItem("jeux-maj", Date.now()); } catch { return; }
+    location.reload();
+  },
+};
+for (const t of ["pointerdown", "keydown"]) addEventListener(t, () => { Maj.geste = Date.now(); }, true);
+document.addEventListener("visibilitychange", () => Maj.chercher());
+setInterval(() => Maj.chercher(), 60000); setInterval(() => Maj.appliquer(), 5000);
 // Carte scannée : #c=classe&e=code → « Qui joue ? » si besoin, puis le menu principal, même quand l'école est fermée
 {
   const c = /[#&]c=([a-z0-9]{6,20})\b/.exec(location.hash)?.[1], e = Eleves.lireCode(/[#&]e=([a-z]+-\d{4})\b/.exec(location.hash)?.[1]);

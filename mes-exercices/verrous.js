@@ -19,7 +19,7 @@ const Verrous = (() => {
   // Les données en ligne ne sont jamais crues sur parole : on ne garde que ce qui a la bonne forme.
   const HEURE = /^([01]\d|2[0-3]):[0-5]\d$/;
   function propre(d) {
-    const r = { verrous: Array.isArray(d?.verrous) ? d.verrous.filter(x => typeof x === "string") : [], mode: "auto", fin: "", horaires: null, ouvertures: {}, listes: {}, perso: 0, mot: "", motFin: "", vue: "deux", ordre: false, objectif: 3, serie: 0 };
+    const r = { verrous: Array.isArray(d?.verrous) ? d.verrous.filter(x => typeof x === "string") : [], mode: "auto", fin: "", horaires: null, ouvertures: {}, soirs: {}, listes: {}, perso: 0, mot: "", motFin: "", vue: "deux", ordre: false, objectif: 3, serie: 0, tuilesOff: [], libresOff: [], apres: false };
     // Le programme de la classe : « 2027-01-12-0 » = ce jour-là ; « tous-0 » = ancien programme de chaque jour.
     const vieux = new Date(Date.now() - 14 * 864e5).toISOString().slice(0, 10); // les jours passés s'effacent après deux semaines
     const listes = d?.listes && typeof d.listes === "object" ? d.listes : { "tous-0": { ids: d?.impose, n: d?.serie } }; // ancien format
@@ -35,7 +35,12 @@ const Verrous = (() => {
     r.ordre = d?.ordre === true;
     if (Number.isInteger(d?.objectif) && d.objectif >= 1 && d.objectif <= 5) r.objectif = d.objectif;
     if (Number.isFinite(d?.serie)) r.serie = d.serie;
+    // L'accueil des élèves : tuiles cachées, jeux libres fermés, jeux libres seulement après le travail du jour
+    for (const k of ["tuilesOff", "libresOff"]) if (Array.isArray(d?.[k])) r[k] = [...new Set(d[k].filter(x => /^[a-z]{2,12}$/.test(x)))].slice(0, 40);
+    r.apres = d?.apres === true;
     if (d?.ouvertures && typeof d.ouvertures === "object") r.ouvertures = Object.fromEntries(Object.entries(d.ouvertures).filter(([, j]) => /^\d{4}-\d\d-\d\d$/.test(j)));
+    // Ouvert aussi à la maison ce jour-là, jusqu'à cette heure : { "2027-01-12": "20:00" }
+    if (d?.soirs && typeof d.soirs === "object") r.soirs = Object.fromEntries(Object.entries(d.soirs).filter(([j, h]) => /^\d{4}-\d\d-\d\d$/.test(j) && j >= vieux && HEURE.test(h)));
     if (["ouvert", "ferme"].includes(d?.mode)) r.mode = d.mode;
     if (r.mode !== "auto" && /^\d{4}-\d\d-\d\d$/.test(d.fin)) r.fin = d.fin;
     if (d?.horaires && typeof d.horaires === "object") r.horaires = Object.fromEntries(Object.entries(d.horaires)

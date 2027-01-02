@@ -91,11 +91,11 @@ const piste = (file, i) => el("div", { class: "piste", role: "img", "aria-label"
 /* La question : un objet (image ou horloge), un texte, un calcul avec un trou */
 function carteQuestion(q, trou) {
   const etendu = String(q.avant || "").length + String(q.apres || "").length > 14;
-  return el("section", { class: "question" + (q.lecture ? " avecTexte" : "") }, q.lecture ? q.oral ? el("div", { class: "aEcouter" }, bouton("🔊 Écouter", () => dire(q.lecture), "btn grand"), el("p", { class: "secours" }, q.lecture)) : el("div", { class: "aLire" }, ...q.lecture.split("\n").map(x => el("p", {}, x)), ecouter(q.lecture)) : null, q.objet != null ? el("div", { class: "objet" + (estImage(q.objet) ? "" : " vignette"), "aria-hidden": "true" }, voir(q.objet)) : null, q.texte ? el("p", { class: "enonce" }, riche(q.texte)) : null,
-    q.avant || q.apres || (trou && q.clavier) ? el("p", { class: "calcul" + (etendu ? " phrase" : "") }, q.avant && riche(q.avant), q.colle ? "" : " ", q.sansTrou ? null : trou, q.colle ? "" : " ", q.apres && riche(q.apres)) : null, q.dictee ? el("p", { class: "secours" }, q.dit) : null, q.dit ? ecouter(oral(q.dit)) : null);
+  return el("section", { class: "question" + (q.lecture ? " avecTexte" : "") }, q.lecture ? q.oral ? el("div", { class: "aEcouter" }, bouton("🔊 Écouter", () => dire(q.lecture, true), "btn grand"), el("p", { class: "secours" }, q.lecture)) : el("div", { class: "aLire" }, ...q.lecture.split("\n").map(x => el("p", {}, x)), ecouter(q.lecture)) : null, q.objet != null ? el("div", { class: "objet" + (estImage(q.objet) ? "" : " vignette"), "aria-hidden": "true" }, voir(q.objet)) : null, q.texte ? el("p", { class: "enonce" }, riche(q.texte)) : null,
+    q.avant || q.apres || (trou && q.clavier) ? el("p", { class: "calcul" + (etendu ? " phrase" : "") }, q.avant && riche(q.avant), q.colle ? "" : " ", q.sansTrou ? null : trou, q.colle ? "" : " ", q.apres && riche(q.apres)) : null, q.dictee ? el("p", { class: "secours" }, q.dit) : null, q.dit ? ecouter(oral(q.dit), !!q.dictee) : null);
 }
 /* Dictée de nombres : le nombre est dit tout seul quand la question arrive */
-const dicter = q => { if (q.dictee) dire(q.dit); else if (q.oral && q.premier) dire(q.lecture); };
+const dicter = q => { if (q.dictee) dire(q.dit, true); else if (q.oral && q.premier) dire(q.lecture, true); };
 const boutonsChoix = (q, repondre) => el("div", { class: "choixTable" + (q.choix.some(estImage) ? " horloges" : "") + (q.choix.some(x => String(x).length > 12) ? " longs" : "") }, ...q.choix.map(x => el("button", { type: "button", "data-c": cleDe(x), onclick: () => repondre(x) }, voir(x))));
 const explication = (a, suite) => el("section", { class: "aideTable", role: "status" }, el("b", {}, riche("Regarde : " + a.titre)), a.figure?.(), a.texte ? el("p", {}, riche(a.texte)) : null, bouton("J'ai compris", suite));
 

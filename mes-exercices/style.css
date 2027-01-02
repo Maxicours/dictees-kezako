@@ -20,7 +20,7 @@ h1{font-size:1.6rem;line-height:1.15;letter-spacing:-.02em;text-wrap:balance;out
 .heros{position:relative;border-radius:32px;overflow:hidden;display:flex;align-items:center;justify-content:center;gap:18px;padding:16px 20px 0;box-shadow:var(--ombre)}
 .fond,.fond svg{position:absolute;inset:0;width:100%;height:100%}
 .heros .bonhomme{position:relative;width:min(48%,270px)}
-.kezako{display:block;width:100%;overflow:visible;transform-origin:50% 90%}
+
 .bulle{position:relative;background:#fff;border-radius:22px;padding:14px 18px;font-weight:700;font-size:1.15rem;box-shadow:0 4px 14px rgba(50,80,140,.12)}
 .bulle::before{content:"";position:absolute;left:-9px;top:50%;margin-top:-9px;border:9px solid transparent;border-right-color:#fff;border-left:0}
 .scene{display:flex;align-items:center;gap:16px}
@@ -67,11 +67,6 @@ summary{display:flex;align-items:center;gap:14px;min-height:48px;cursor:pointer;
 .barre b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .jeu iframe{flex:1;width:100%;border:0}
 
-.k-rire,.k-oh{display:none}.danse .k-rire{display:inline}.danse .k-yeux{display:none}
-.k-yeux{transform-box:fill-box;transform-origin:center;animation:cligne 4.5s infinite}
-.k-bras{transform-origin:300px 330px}.danse .k-bras{animation:salue .55s ease-in-out 6 alternate}
-@keyframes cligne{0%,94%,100%{transform:scaleY(1)}97%{transform:scaleY(.1)}}
-@keyframes salue{from{transform:rotate(-5deg)}to{transform:rotate(7deg)}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media (max-width:520px){.etat{display:none}.inter{gap:10px}}
 
@@ -362,3 +357,6 @@ header.quiJoue{padding:8px 14px}header.quiJoue h1{font-size:clamp(1.7rem,5vw,2.6
 @media (max-width:640px){.semaineJours{flex-wrap:wrap}.jours7{order:-1;flex:1 1 100%;grid-template-columns:repeat(4,minmax(0,1fr))}.jours7 b{font-size:.82rem}.jours7 small{font-size:.72rem}.jours7 button{padding-inline:1px}.tuileProf{grid-template-columns:auto auto minmax(0,1fr)}.direct1{grid-column:1/-1}.gestes{grid-column:2/-1;justify-content:end}.envoi{position:static}.tabletteProf{padding:6px}}
 .versJeu.bon{background:var(--vert)!important;outline:0}.envoi.bon{outline:0}
 .invite{display:flex;align-items:center;justify-content:center;gap:14px;margin:14px auto 0;min-height:68px;padding:10px 28px;background:#ffeeb5;color:var(--encre);box-shadow:0 5px 0 #e6cd78;font-size:1.25rem;text-align:left}.invite small{display:block;font-size:.95rem;font-weight:600}
+
+/* Accueil et jeux libres : toute la largeur */
+.en-libre #app{max-width:none;padding:0;gap:0}

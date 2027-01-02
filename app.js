@@ -153,6 +153,26 @@ if (localStorage.getItem('jeux-partagee')) {
   setInterval(verifier, 20000);
 }
 
+/* Nouvelle version envoyée sur GitHub : la page se recharge seule, jamais pendant un jeu ni pendant qu'on écrit */
+const Maj = {
+  page: +/v=(\d+)/.exec(document.querySelector('script[src^="app.js"]').src)?.[1] || 0, neuve: 0, vu: Date.now(), geste: Date.now(),
+  async chercher() {
+    if (document.hidden || Date.now() - this.vu < 5 * 60000) return;
+    this.vu = Date.now();
+    try { const r = await fetch(location.pathname + '?maj=' + Date.now(), { cache: 'no-store' }); if (r.ok) this.neuve = +/app\.js\?v=(\d+)/.exec(await r.text())?.[1] || 0; } catch { /* hors ligne */ }
+    this.appliquer();
+  },
+  appliquer() {
+    if (this.neuve <= this.page || Date.now() - this.geste < 8000 || !(document.querySelector('.accueil, .entree') && !document.querySelector('.voile') && !Visite.v && ![...document.querySelectorAll('input')].some(i => i.value))) return;
+    // Un seul essai toutes les 10 minutes : le site peut encore servir l'ancienne page quelques minutes.
+    try { if (Date.now() - (+sessionStorage.getItem('jeux-maj') || 0) < 10 * 60000) return; sessionStorage.setItem('jeux-maj', Date.now()); } catch { return; }
+    location.reload();
+  },
+};
+for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => { Maj.geste = Date.now(); }, true);
+document.addEventListener('visibilitychange', () => Maj.chercher());
+setInterval(() => Maj.chercher(), 60000); setInterval(() => Maj.appliquer(), 5000);
+
 /* ---------- Démarrage ---------- */
 addEventListener('hashchange', () => { if (/[#&]c=/.test(location.hash)) location.reload(); }); // QR code scanné alors que la page est déjà ouverte
 (async () => {

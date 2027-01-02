@@ -137,7 +137,7 @@ const Eleves = (() => {
     garderClasse(c) { ecrire("dk-code-classe", c); },
     choisir(q) {
       qui = q;
-      try { for (const k of ["jeux-invite-res", "jeux-invite-scores", "jeux-invite-serie", "dk-invite"]) sessionStorage.removeItem(k); } catch { /* stockage refusé */ }
+      try { for (const k of ["jeux-invite-res", "jeux-invite-scores", "jeux-invite-serie", "jeux-invite-libres", "dk-invite"]) sessionStorage.removeItem(k); } catch { /* stockage refusé */ }
       try { q === null ? sessionStorage.removeItem("jeux-qui") : sessionStorage.setItem("jeux-qui", q); } catch { /* idem */ }
       const p = profils().find(x => x.code === q);
       if (p) ecrire("dk-dernier", p.id); // les dictées s'ouvrent au même nom

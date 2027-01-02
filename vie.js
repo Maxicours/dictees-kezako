@@ -1,4 +1,4 @@
-/* Kézako suit du regard et fait une petite animation quand on le touche. Il ne parle que pendant la visite guidée. */
+/* Kézako fait une petite animation quand on le touche. Il ne parle que pendant la visite guidée. */
 const TICS = ['saute', 'tourne', 'gigote'];
 function reagir(el) {
   const svg = $('.kezako', el), tic = hasard(TICS); if (!svg) return;
@@ -6,11 +6,6 @@ function reagir(el) {
   clearTimeout(svg.fin); svg.fin = setTimeout(() => svg.classList.remove(tic, 'joie'), 1100); Son.jouer('pop');
 }
 document.addEventListener('click', e => { const k = e.target.closest('[data-kez]'); if (k) reagir(k); });
-let regard = 0;
-addEventListener('pointermove', e => {
-  if (regard) return;
-  regard = requestAnimationFrame(() => { regard = 0; for (const g of $$('#app .k-regard').slice(0, 3)) { const r = g.ownerSVGElement.getBoundingClientRect(), dx = e.clientX - r.x - r.width * .37, dy = e.clientY - r.y - r.height * .47, d = Math.hypot(dx, dy) || 1, f = Math.min(1, d / 80); g.setAttribute('transform', `translate(${(dx / d * 11 * f).toFixed(1)} ${(dy / d * 10 * f).toFixed(1)})`); } });
-}, { passive: true });
 
 /* ---------- Visite guidée, à la première connexion ---------- */
 const Visite = {

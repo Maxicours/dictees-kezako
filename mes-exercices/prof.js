@@ -54,7 +54,7 @@ const Dictees = {
 };
 
 /* ---------- Les pages ---------- */
-const PAGES_PROF = { reglages: "Réglages", libres: "Les autres jeux", dictee: "La dictée de la semaine", ouverture: "Ouverture et fermeture", mot: "Le mot de Kézako" };
+const PAGES_PROF = { reglages: "Réglages", libres: "Les autres jeux", accueil: "L'accueil et les jeux libres", dictee: "La dictée de la semaine", ouverture: "Ouverture et fermeture", mot: "Le mot de Kézako" };
 /* Gardé d'une page à l'autre */
 const R = { voulu: null, lu: 0, enCours: false, promesse: null, aRefaire: false, dessiner() {}, jour: null, lundi: null, cherche: "", mot: null, ouverts: new Set(["catTables"]), statut: null };
 
@@ -160,6 +160,7 @@ const VUES_PROF = {
     const v = R.voulu, libres = chapitres.filter(c => !Verrous.ferme(c.id, v)).length, mot = v.mot && (!v.motFin || aujourdhui() <= v.motFin) ? v.mot : "";
     return [rubrique("#prof/ouverture", "🕗", PAGES_PROF.ouverture, !cadenasForce() ? "Suit l'horaire de l'école" : (v.mode === "ouvert" ? "Laissé ouvert" : "Laissé fermé") + (v.fin ? ` jusqu'au ${dateFr(v.fin)}` : " jusqu'à ce que tu changes")),
       rubrique("#prof/libres", "🎲", PAGES_PROF.libres, v.vue === "impose" ? "Non : les élèves voient seulement ton programme" : `Oui : ${pluriel(libres, "jeu")} au choix sur ${chapitres.length}`),
+      rubrique("#prof/accueil", "🏠", PAGES_PROF.accueil, `${Libres.JEUX.filter(j => !v.libresOff.includes(j.id)).length} jeux libres ouverts sur ${Libres.JEUX.length}` + (v.apres ? ", après le travail du jour" : "")),
       rubrique("#prof/dictee", "✏️", PAGES_PROF.dictee, "Ses dates, ouverte ou fermée"),
       rubrique("#prof/mot", "💬", PAGES_PROF.mot, mot ? `« ${mot.length > 60 ? mot.slice(0, 60) + "…" : mot} »` : "Aucun mot pour l'instant")];
   },
@@ -181,12 +182,24 @@ const VUES_PROF = {
       })]), el("section", { class: "carte cadenas" }, el("p", {}, "Les ✓ « Réussi » restent sur les tablettes. Ce bouton les efface pour recommencer."), bouton("↺ Effacer les « Réussi »", () => changer({ serie: Date.now() }), "btn doux mini seul"))];
   },
 
+  /* Les grandes tuiles de l'élève, et ses petits jeux */
+  accueil: () => {
+    const v = R.voulu, bascule = (cle, id) => changer({ [cle]: v[cle].includes(id) ? v[cle].filter(x => x !== id) : [...v[cle], id] });
+    return [el("section", { class: "carte cadenas" }, el("h2", {}, "Les tuiles que l'élève voit"),
+      ...Libres.TUILES.map(([id, nom]) => el("div", { class: "ligne" }, interrupteur("t-" + id, !v.tuilesOff.includes(id), { titre: nom }, () => bascule("tuilesOff", id), { note: ["dictee", "records"].includes(id) ? "Tout le temps, aussi à la maison" : "Aux heures des exercices de l'école" })))),
+      el("section", { class: "carte cadenas" }, el("h2", {}, "Quand peut-on ouvrir les jeux libres ?"),
+        radios("Jeux libres", "apres", v.apres, [[false, "Toujours", "Aux heures des exercices de l'école"], [true, "Après le travail du jour", "Quand tout ton programme est fini"]])),
+      el("section", { class: "carte cadenas" }, el("h2", {}, "Les petits jeux"), el("p", {}, "Les étoiles et les records restent sur la tablette : rien n'est envoyé en ligne."),
+        ...Libres.JEUX.map(j => el("div", { class: "ligne" }, interrupteur("l-" + j.id, !v.libresOff.includes(j.id), { titre: `${j.ico} ${j.nom}` }, () => bascule("libresOff", j.id), { note: j.voit }),
+          el("a", { class: "voir", href: lien("essai", "libre", j.id), "aria-label": "Voir " + j.nom }, "Voir"))))];
+  },
+
   /* Le cadenas général : quand les élèves peuvent-ils entrer ? */
   ouverture: () => {
     const v = R.voulu, o = estOuvert(maintenant(), v), force = cadenasForce(), horaire = v.horaires || HORAIRES;
     return [el("section", { class: "carte cadenas" }, el("h2", {}, "Le cadenas de l'école"),
       el("p", { class: "etatEcole" + (o ? "" : " non") }, o ? "🔓 En ce moment : ouvert." : "🔒 En ce moment : fermé."),
-      radios("Mode du cadenas", "mode", force ? v.mode : "auto", [["auto", "🕗 Suivre l'horaire", ""], ["ouvert", "🔓 Laisser ouvert", ""], ["ferme", "🔒 Laisser fermé", ""]], m => changer({ mode: m, fin: "" })),
+      radios("Mode du cadenas", "mode", force ? v.mode : "auto", [["auto", "🕗 Suivre l'horaire", ""], ["ouvert", "🔓 Laisser ouvert", ""], ["ferme", "🔒 Laisser fermé", ""]], m => { const { [aujourdhui()]: _, ...soirs } = R.voulu.soirs; changer({ mode: m, fin: "", ...(m === "ferme" && { soirs }) }); }),
       force ? el("label", {}, "Jusqu'au (facultatif)", el("input", { type: "date", "data-id": "fin", min: aujourdhui(), value: v.fin, onchange: e => { if (!e.target.value || e.target.value >= aujourdhui()) changer({ fin: e.target.value }); } })) : null),
       el("section", { class: "carte cadenas" }, el("h2", {}, "L'horaire"), el("p", {}, "Laisse les deux cases vides pour un jour fermé. Pendant les congés, c'est fermé aussi."),
         ...JOURS.map(j => {

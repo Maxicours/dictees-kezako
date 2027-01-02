@@ -7,7 +7,7 @@ function demanderCode(texte, ok) {
 /* Le bouton « Espace prof » n'apparaît que sur un ordinateur, jamais sur une tablette ou un téléphone */
 const surOrdinateur = () => !!Ligne.jeton || (!localStorage.getItem('jeux-partagee') && matchMedia('(hover: hover) and (pointer: fine)').matches);
 const ouvrirProf = () => Ligne.jeton ? prof() : demanderCode('Espace réservé au prof.', prof);
-const VERSION = '31 décembre 2026';
+const VERSION = '2 janvier 2027';
 /* Les 4 espaces du prof, communs avec le menu : les mêmes onglets que dans mes-exercices/prof.js.
    Une adresse qui commence par # est une page du menu ; les autres sont ici. */
 const ESPACES = [

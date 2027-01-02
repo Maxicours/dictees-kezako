@@ -183,6 +183,14 @@ function reprendreVeille() {
   direStatut("Aucun programme dans les deux dernières semaines.", true);
 }
 const choixProf = (nom, valeur, l, choisir) => el("div", { class: "choixProf", role: "group", "aria-label": nom }, ...l.map(([v, t]) => el("button", { type: "button", "data-id": nom + v, "aria-pressed": String(v === valeur), onclick: () => choisir(v) }, t)));
+/* Les exercices restent ouverts à la maison ce jour-là, puis se referment tout seuls. Enregistré tout de suite. */
+function soirProf() {
+  const h = R.voulu.soirs[R.jour] || "", jour = R.jour === aujourdhui() ? "aujourd'hui" : dateFr(R.jour);
+  const choisir = x => { const { [R.jour]: _, ...soirs } = R.voulu.soirs; changer({ soirs: x ? { ...soirs, [R.jour]: x } : soirs }); };
+  return el("section", { class: "carte reglesProf" }, el("b", {}, "🏠 À la maison, ouvert jusqu'à"),
+    choixProf("soir", h, [["", "Non"], ["18:00", "18 h"], ["19:00", "19 h"], ["20:00", "20 h"], ["21:00", "21 h"]], choisir),
+    el("small", {}, h ? `Les exercices sont ouverts ${jour} jusqu'à ${+h.slice(0, 2)} h, puis se ferment tout seuls.` : `Les exercices suivent l'horaire de l'école ${jour}.`));
+}
 function vueJournee() {
   if (!R.jour) { const j = prochainJour(); R.jour = j === "tous" ? aujourdhui() : j; R.lundi = lundiSimple(R.jour); }
   const d = jourVu(); if (JO.pour >= d.v.length) JO.pour = -1;
@@ -194,9 +202,10 @@ function vueJournee() {
     el("section", { class: "tabletteProf" }, el("div", {}, el("header", {}, el("h2", {}, v ? `Ce que ${noms} ${v.q.length > 1 ? "voient" : "voit"} ${nomJour}` : `Ce que les élèves voient ${nomJour}`),
       bouton("＋ 📓 Travail au cahier", () => { modifier(q => q.l.push({ t: "" })); [...document.querySelectorAll(".cahierProf")].at(-1)?.focus(); }, "btn doux mini", { "data-id": "cahier" }), bouton("↺ Reprendre la veille", reprendreVeille, "btn doux mini", { "data-id": "veille" })),
       d.herite && p.l.length ? el("p", { class: "noteProf" }, "Ceci vient de ton ancien tableau « Chaque jour ». ", bouton("Effacer « Chaque jour »", () => { const { ["tous-0"]: _, ...listes } = R.voulu.listes; changer({ listes }); }, "lienSimple")) : null,
-      !jourDeClasse(R.jour) ? el("p", { class: "noteProf" }, "Ce jour-là, l'école est fermée. Pour un travail à la maison, ouvre-la dans ", el("a", { class: "lienSimple", href: "#prof/ouverture" }, "Ouverture et fermeture"), ".") : null, liste)),
+      !jourDeClasse(R.jour) ? el("p", { class: "noteProf" }, "Ce jour-là, l'école est fermée. Pour un travail à la maison, choisis une heure ci-dessous, à côté de 🏠.") : null, liste)),
     el("section", { class: "carte reglesProf" }, choixProf("ordre", p.o, [[true, "1 → 2 → 3 Dans l'ordre"], [false, "Dans l'ordre qu'on veut"]], o => modifier(q => { q.o = o; })),
       el("div", {}, el("b", {}, "Réussir"), choixProf("nombre", p.k, [1, 2, 3, 4, 5].map(k => [k, String(k)]), k => modifier(q => { q.k = k; })), el("b", {}, (p.k > 1 ? "jeux" : "jeu") + (p.o ? " avant de passer au suivant" : " pour terminer un chapitre")))),
+    R.jour >= aujourdhui() ? soirProf() : null,
     el("section", { class: "carte envoi", id: "envoi" }, bouton("Valider", () => envoyerJour(), "btn grand", { "data-id": "valider" }), el("p", { role: "status" }), bouton("Annuler le dernier changement", annulerModif, "btn doux mini", { "data-id": "annuler" }))))];
 }
 /* En direct : toutes les 30 secondes si la page est visible ; après une heure sans rien toucher, on s'arrête (la base gratuite a une limite par jour) */
